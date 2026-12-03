@@ -260,16 +260,17 @@ function App() {
   useEffect(() => () => engine.dispose(), [])
   const picker = useRef<((x: number, y: number) => number | null) | null>(null)
   const pointer = useRef<{ x: number; y: number; type: string; sector: number | null; lastStep: number; gesture: 'horizontal' | 'vertical' | null } | null>(null)
+  const wheel = useRef({ x: 0, y: 0, axis: null as 'x' | 'y' | null, last: 0 })
   const locked = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const frame = useRef<number | null>(null)
-  const switchWorld = (direction: number) => {
+  const switchWorld = (direction: number, target?: number) => {
     if (locked.current) return
     locked.current = true
     setAnimating(true)
     setOffset(-direction * window.innerWidth)
     timer.current = setTimeout(() => {
-      setIndex(value => (value + direction + worlds.length) % worlds.length)
+      setIndex(value => target ?? (value + direction + worlds.length) % worlds.length)
       setSelectedSector(null)
       setManualAngle(0)
       setAnimating(false)
@@ -297,7 +298,12 @@ function App() {
     const onKey = (event: KeyboardEvent) => {
       const isPlus = event.code === 'Equal' || event.code === 'NumpadAdd' || event.key === '+'
       const isMinus = event.code === 'Minus' || event.code === 'NumpadSubtract' || event.key === '-'
-      if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const digit = !event.altKey && !event.metaKey && !event.ctrlKey && /^(?:Digit|Numpad)[1-5]$/.test(event.code)
+        ? Number(event.code.slice(-1)) - 1 : null
+      if (digit !== null) {
+        event.preventDefault()
+        if (digit !== index) switchWorld(digit > index ? 1 : -1, digit)
+      } else if (event.altKey && (event.key === 'ArrowLeft'  || event.key === 'ArrowRight')) {
         event.preventDefault()
         switchWorld(event.key === 'ArrowRight' ? 1 : -1)
       } else if (event.altKey && (isPlus || isMinus)) {
@@ -318,6 +324,42 @@ function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [selectedSector,index])
+  const onWheel = (event: React.WheelEvent<HTMLElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.deltaMode !== 0) return
+    if (window.matchMedia('(pointer: coarse)').matches) return
+    const now = performance.now()
+    const gesture = wheel.current
+    if (now - gesture.last > 220) {
+      gesture.x = 0
+      gesture.y = 0
+      gesture.axis = null
+    }
+    gesture.last = now
+    const dx = event.deltaX
+    const dy = event.deltaY
+    if (!gesture.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 2) {
+      if (Math.abs(dx) > Math.abs(dy) * 1.35) gesture.axis = 'x'
+      else if (Math.abs(dy) > Math.abs(dx) * 1.35) gesture.axis = 'y'
+    }
+    if (gesture.axis === 'x') {
+      gesture.x += dx
+      if (Math.abs(gesture.x) >= 70 && !locked.current) {
+        switchWorld(gesture.x > 0 ? 1 : -1)
+        gesture.x = 0
+        gesture.axis = null
+        gesture.last = now
+      }
+    } else if (gesture.axis === 'y') {
+      gesture.y += dy
+      if (Math.abs(gesture.y) >= 55) {
+        const direction = gesture.y < 0 ? 1 : -1
+        setSelectedSector(value => value === null ? (direction > 0 ? 0 : 3) : (value + direction + 4) % 4)
+        gesture.y = 0
+        gesture.axis = null
+        gesture.last = now
+      }
+    }
+  }
   const onDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'touch') void engine.unlock()
     if (locked.current) return
@@ -360,7 +402,7 @@ function App() {
     }
   })
   return <main className="stage" tabIndex={0} data-world={worlds[index].kind} data-sector={selectedSector ?? ''} data-touch-mode={touchMode} data-spin-speed={spinSpeed.toFixed(3)} data-sector-speeds={sectorSpeeds.map(speed => speed.toFixed(2)).join(',')} data-manual-angle={manualAngle.toFixed(3)} aria-label={`Планета ${worlds[index].name}. ${selectedSector === null ? 'Сектор не выбран.' : `Выбран сектор ${selectedSector + 1}.`} Перетащите в сторону или нажмите Option и стрелку для смены планеты. Стрелки вверх и вниз выбирают сектора. Плюс и минус вращают выбранный сектор.`}>
-    <div className="viewer" onPointerDownCapture={onDown} onPointerCancel={() => { pointer.current = null; setAnimating(true); setOffset(0) }}>
+    <div className="viewer" onWheel={onWheel} onPointerDownCapture={onDown} onPointerCancel={() => { pointer.current = null; setAnimating(true); setOffset(0) }}>
       <div className={animating ? 'planet-shell animating' : 'planet-shell'} style={{ transform: `translate3d(${offset}px,0,0)` }}><Canvas shadows camera={{ position: [0, 0, 7.2], fov: 40 }} dpr={[1, 1.25]} gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}><color attach="background" args={['#ffffff']} /><CameraFit /><SectorPicker picker={picker} /><ambientLight intensity={.82} /><directionalLight castShadow shadow-normalBias={.018} shadow-bias={-.00015} shadow-mapSize={[768,768]} shadow-camera-left={-2.2} shadow-camera-right={2.2} shadow-camera-top={2.2} shadow-camera-bottom={-2.2} position={[-3, 5, 7]} intensity={2.7} color="#ffffff" /><directionalLight position={[4, -3, -4]} intensity={1.25} color="#b9d2e2" /><Planet key={worlds[index].kind} world={worlds[index]} selectedSector={selectedSector} sectorSpeeds={sectorSpeeds} spinSpeed={window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : spinSpeed} manualAngle={manualAngle} touchMode={touchMode} /></Canvas></div>
     </div>
   </main>
