@@ -1,410 +1,374 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { createRoot } from 'react-dom/client'
-import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import * as THREE from 'three'
-import { classifyGesture, swipeSectorSpeed } from './gestures'
-import { engine, initialSettings } from './audio'
+import React,{useState,useEffect,useEffectEvent,useRef} from 'react'
+import {createRoot} from 'react-dom/client'
+import {initialSettings} from './orbit'
+import {angleDelta,orbitGeometry,orbitAt} from './orbit'
+import {stress} from './performance'
+import {System} from './system'
+import {Hands} from './hands'
+import {TextureLoader} from 'three'
+import {useLoader} from '@react-three/fiber'
+import {planets,stages,source} from './space/models'
+import {Rotation} from './space/rotation'
+import {Setup,defaults,choices} from './setup'
+import '@fontsource-variable/lora'
+import {Cinema} from './cinema'
+import {attackDuration,duration,evaded} from './motion'
+import {Arrow,PausePanel} from './panel'
+import {ArtifactIcons} from './artifacts'
 import './style.css'
 
-type World = { name: string; kind: 'ice' | 'forest' | 'stone' | 'lava' | 'sand'; surface: string[]; inside: string[] }
-const worlds: World[] = [
-  { name: 'Лёд', kind: 'ice', surface: ['#e6f0f2', '#b7d3dd', '#54798a', '#f7fbfa'], inside: ['#122d3a', '#376074', '#8fb4bd'] },
-  { name: 'Лес', kind: 'forest', surface: ['#526941', '#8a9b57', '#344d37', '#819a80'], inside: ['#241e19', '#4d4433', '#6c6950'] },
-  { name: 'Камень', kind: 'stone', surface: ['#a99f90', '#d0c8b8', '#6e685f', '#e4ded1'], inside: ['#211f1b', '#514d43', '#8d8677'] },
-  { name: 'Лава', kind: 'lava', surface: ['#151617', '#44403e', '#8e321c', '#ef5a1f'], inside: ['#210b08', '#a32910', '#ff6a19'] },
-  { name: 'Песок', kind: 'sand', surface: ['#d7af73', '#f0ce91', '#a77a4f', '#f6ddae'], inside: ['#49311e', '#986334', '#d8a367'] },
-]
-const R = 1.55
-const edges = [-R, -.78, 0, .78, R]
-const color = (hex: string) => new THREE.Color(hex)
-const fract = (x: number) => x - Math.floor(x)
-const rand = (x: number) => fract(Math.sin(x * 127.1 + 31.7) * 43758.5453)
-function terrain(x: number, y: number, z: number, kind: World['kind']) {
-  const warp = Math.sin(4*y+2*z) + .55*Math.cos(7*z-2*x)
-  const fold = Math.sin(7*x+4*y-2*z+warp*2)
-  const ridge = 1-Math.abs(fold)
-  const grain = Math.sin(48*x+warp*3)*Math.cos(37*y-21*z)+.45*Math.sin(81*z+29*x)
-  const basin = Math.cos(8*x+warp)*Math.cos(7*z-4*y)
-  if (kind === 'ice') return .17*ridge**3 + .06*basin + .034*grain*ridge
-  if (kind === 'forest') return .055*fold+.055*basin+.022*grain
-  if (kind === 'stone') return .09*fold+.04*grain-.15*Math.max(0,basin)**4+.055*Math.exp(-((basin-.7)**2)/.008)
-  if (kind === 'lava') return .10*Math.min(1,Math.abs(fold)*6)+.048*basin+.029*grain
-  return .105*Math.sin(13*y+5*z+warp*2)+.042*fold+.014*grain
+const all=planets.map((_,i)=>i)
+const clamp=(n:number,max:number)=>Math.min(max,Math.max(0,n))
+const notes=['Газ и пыль собираются в облако.','В центре облака рождается звезда.','Планеты занимают свои орбиты.','Солнце достигло устойчивой яркости.','Звезда расширяется. Ритм ускоряется.','Внешние слои звезды уходят в пространство.','Остывающее ядро завершает цикл.']
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+type World=ReturnType<typeof initialSettings>[number]
+function tune(w:World,v:number){
+ const orbit=clamp(v,2)
+ return {...w,orbit,spin:orbit && !w.orbit && !w.spin ? .6 : w.spin}
+}
+function App(){
+ const [mode,setMode]=useState<'setup'|'intro'|'play'|'end'>('setup')
+ const [loaded,setLoaded]=useState(false)
+ const [hero,showHero]=useState(true)
+ const [ready,setReady]=useState(false)
+ const filmTime=useRef(0)
+ const [delivery,deliver]=useState(0)
+ const [impact,hit]=useState(0)
+ const [rail,setRail]=useState(false)
+ const [options,setOptions]=useState(stress?[1,0,0,1,1,0,0]:defaults)
+ const [,level,,display,quality,dark,cycle]=options
+ const [worlds,setWorlds]=useState(all)
+ const [settings,set]=useState(initialSettings)
+ const [phase,setPhase]=useState(2)
+ const [cursor,select]=useState(-1)
+ const [view,look]=useState<'system'|'sun'|'planet'>('system')
+ const [rotations]=useState(()=>all.map(()=>new Rotation()))
+ const [angle,turn]=useState(0)
+ const [camera,setCamera]=useState(false)
+ const [panel,menu]=useState('')
+ const [first,teach]=useState(()=>!localStorage.getItem('zs-tutor'))
+ const [tip,hint]=useState(false)
+ const [armed,armCruiser]=useState(false)
+ const [attack,target]=useState(-1)
+ const [notice,say]=useState('')
+ const elapsed=useRef(0),event=useRef(0),intercept=useRef(0)
+ const [gravity,warp]=useState(1)
+ const countdown=useRef(0)
+ const [seconds,remaining]=useState(0)
+ const messageTime=useRef(0)
+ const [projection,project]=useState(false)
+ const projectionTimer=useRef(0)
+ useEffect(()=>()=>clearTimeout(projectionTimer.current),[])
+ const paused=panel==='pause'
+ const playing=mode==='play'
+ const sun=view==='sun', overview=view==='system'
+ const w=settings[Math.max(cursor,0)]
+ const present=all.filter(i=>settings[i].present)
+ // Decode the first solar plate and maps while the welcome screen is idle.
+ useEffect(()=>{
+   if(!ready||mode!=='setup')return
+   const queue=[source(132),...planets.map(p=>p.map)]
+   const timer=window.setInterval(()=>{
+     const file=queue.shift()
+     if(file)useLoader.preload(TextureLoader,file)
+     else clearInterval(timer)
+   },190)
+   return ()=>clearInterval(timer)
+ },[ready,mode])
+ function option(i:number,v:number){if(i===3)armCruiser(false);setOptions(o=>o.map((x,j)=>i===j?v:x))}
+ function dismiss(){teach(false);localStorage.setItem('zs-tutor','1');hint(false)}
+ function start(){
+   armCruiser(false)
+   setLoaded(false)
+   set(initialSettings().map((s,i)=>({...tune(s,stress?2:level===0&&worlds.includes(i)?[.5,1,1.5,1][i%4]:0),present:worlds.includes(i)})))
+   elapsed.current=event.current=countdown.current=0;warp(1);select(-1);look('system');setPhase(2);deliver(0);hit(0);showHero(true);setMode('intro');target(-1);say('');menu('');turn(0)
+ }
+ function finish(){armCruiser(false);setCamera(false);showHero(true);deliver(0);menu('');setMode('end');hint(false);look('system');select(-1)}
+ function adjust(i:number,key:'orbit'|'spin',value:number){
+   if(i<0||!settings[i].present)return
+   if(view==='system'||cursor===i)select(i)
+   if(key==='orbit'&&view==='planet'&&cursor===i){
+     project(true)
+     clearTimeout(projectionTimer.current)
+     projectionTimer.current=window.setTimeout(()=>project(false),1650)
+   }
+   if(key==='orbit'&&value>0&&(tip||first))dismiss()
+   set(prev=>prev.map((s,k)=>k!==i?s:key==='orbit'?tune(s,value):{...s,spin:clamp(value,1)}))
+ }
+ function advance(n:number,automatic=false){
+   if(!automatic&&gravity!==1)warp(1)
+   elapsed.current=0
+   setPhase((n+7)%7)
+ }
+ function choose(i:number){
+   if(armed&&attack<0){select(i);launch(i);return}
+   if(!overview||cursor===i)look('planet')
+   select(i)
+ }
+ function back(){look('system');menu('')}
+ function skip(){
+   if(mode==='intro'){setMode('play');hint(level===1&&first&&!!display)}
+   else setMode('setup')
+ }
+ React.useLayoutEffect(()=>{
+   // The R3F tree can still draw one intro frame during the React handoff.
+   // Keep that frame at the complete system, including when skipping.
+   filmTime.current=mode==='play'?duration.intro:0
+   if(mode==='play'||!ready||(mode==='intro'&&!loaded))return
+   let frame=0
+   let last=performance.now()
+   function run(now:number){
+     filmTime.current=reduced?duration[mode]:filmTime.current+Math.min(.12,Math.max(0,now-last)/1000)
+     last=now
+     if(filmTime.current<duration[mode])frame=requestAnimationFrame(run)
+     else if(mode!=='setup')skip()
+   }
+   frame=requestAnimationFrame(run)
+   return ()=>cancelAnimationFrame(frame)
+ },[mode,ready,loaded])
+ useEffect(()=>{setRail(false)},[view,display])
+ function notify(text:string){messageTime.current=4;say(text)}
+ function launch(i:number){
+   armCruiser(false)
+   if(i<0||attack>=0||!settings[i]?.present)return
+   if(present.length<2){notify('Последняя планета защищена');return}
+   if(!overview)back()
+   intercept.current=settings[i].orbit
+   countdown.current=attackDuration+(overview?0:.86);remaining(attackDuration)
+   target(i)
+ }
+ function bring(){
+   armCruiser(false)
+   const i=all.find(i=>!settings[i].present)
+   if(!overview)back()
+   if(i===undefined){deliver(n=>(Math.floor(n/10)+1)*10+8);notify('Все планеты уже на орбитах');return}
+   deliver(n=>(Math.floor(n/10)+1)*10+i)
+   set(prev=>prev.map((s,k)=>k===i?{...s,present:true}:s))
+   notify('Черепаха несёт планету · '+planets[i].name)
+ }
+ function changeTime(){
+   armCruiser(false)
+   if(view==='planet')back()
+   const next=gravity===1 ? .5 : gravity===.5 ? 2 : 1
+   warp(next)
+   notify(next===1?'Обычный ход времени':'Чёрная дыра · скорость системы ×'+next)
+ }
+ const tickClock=useEffectEvent(()=>{
+     if(messageTime.current>0&&!--messageTime.current)say('')
+     if(cycle&&++elapsed.current>=45){
+       if(phase===6&&cycle===1)finish()
+       else advance(phase+1,true)
+     }
+     if(level!==3||!options[0])return
+     const tick=++event.current%60
+     if(tick===22&&present.length>1&&attack<0&&!armed)launch(present[Math.floor(Math.random()*present.length)])
+     if(tick===48&&present.length<all.length)bring()
+ })
+ const flightTick=useEffectEvent((dt:number)=>{
+     countdown.current=Math.max(0,countdown.current-dt)
+     remaining(Math.min(attackDuration,Math.ceil(countdown.current)))
+     if(attack>=0&&countdown.current<=0){
+       if(!evaded(intercept.current,settings[attack].orbit)){
+         set(prev=>prev.map((s,i)=>i===attack?{...tune(s,0),present:false}:s))
+         if(cursor===attack){select(-1);back()}
+         hit(n=>n+1)
+         notify('Крейсер уничтожил планету · '+planets[attack].name)
+       }else notify('Крейсер прошёл мимо')
+       target(-1)
+     }
+ })
+ useEffect(()=>{
+   if(attack<0||!playing||paused)return
+   let previous=performance.now()
+   const id=setInterval(()=>{
+     const now=performance.now()
+     flightTick((now-previous)/1000)
+     previous=now
+   },50)
+   return ()=>clearInterval(id)
+ },[attack,playing,paused])
+ useEffect(()=>{
+   if(!playing||paused)return
+   const timer=setInterval(()=>tickClock(),1000)
+   return ()=>clearInterval(timer)
+ },[playing,paused])
+ useEffect(()=>{
+   if(!playing||!first||level!==0)return
+   const t=setTimeout(dismiss,6500);return ()=>clearTimeout(t)
+ },[playing,first,level])
+ useEffect(()=>{
+   function key(e:KeyboardEvent){
+     if(!playing||e.metaKey||e.ctrlKey||e.altKey)return
+     if(e.key==='Escape'){if(armed){armCruiser(false);return}if(tip){dismiss();return}if(panel)menu('');else if(!overview)back();else menu('pause');return}
+     if(paused||e.target instanceof HTMLInputElement)return
+     if(e.code==='KeyG')setCamera(value=>!value)
+     if(e.code==='KeyS')advance(phase+(e.shiftKey?-1:1))
+     if(e.code==='KeyA')option(6,cycle?0:1)
+     if(e.key==='0')look('sun')
+     if(/^[1-7]$/.test(e.key)&&settings[+e.key-1].present)choose(+e.key-1)
+     if(e.key==='Enter'&&cursor>=0&&e.target===document.body)look('planet')
+     const d=e.key==='ArrowRight'||e.key==='ArrowUp'?1:e.key==='ArrowLeft'||e.key==='ArrowDown'?-1:0
+     if(!d)return
+     if(sun)advance(phase+d)
+     else if(cursor>=0){
+       if(e.key==='ArrowUp'||e.key==='ArrowDown')adjust(cursor,'orbit',w.orbit+d*.25)
+       else adjust(cursor,'spin',w.spin+d*.05)
+     }
+   }
+   window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key)
+ })
+ const drag=useRef<{x:number,y:number,spin:number,orbit:number}|null>(null)
+ const orbitalDrag=useRef<{i:number,start:number,last:number,total:number,moved:boolean}|null>(null)
+ const blockClick=useRef(false)
+ function pointerAngle(e:React.PointerEvent<HTMLDivElement>){
+   const {left,top,width,height}=e.currentTarget.getBoundingClientRect()
+   return orbitGeometry(width,height).angle(e.clientX-left-width/2,e.clientY-top-height/2)
+ }
+ const spread=useRef(phase)
+ const [hover,setHover]=useState(-1)
+ function clearHover(){setHover(-1)}
+ useEffect(clearHover,[view,mode,panel,attack,phase])
+ function hoverOrbit(e:React.PointerEvent<HTMLDivElement>){
+   if(!overview||paused||!playing||e.buttons||e.pointerType==='touch')return
+   const rect=e.currentTarget.getBoundingClientRect()
+   const x=e.clientX-rect.left,y=e.clientY-rect.top
+   const id=(e.target as HTMLElement).closest<HTMLElement>('[data-world]')?.dataset.world
+   const i=id===undefined?orbitAt(x-rect.width/2,y-rect.height/2,rect.width,rect.height,spread.current,settings.map(s=>s.present)):Number(id)<all.length?Number(id):-1
+   setHover(i)
+ }
+ const scroll=useRef({time:-Infinity,i:-1,axis:'',amount:0})
+ const onScroll=useEffectEvent((e:WheelEvent)=>{
+   if(!playing||paused||e.ctrlKey||e.metaKey||!(e.target instanceof Element))return
+   if(e.target.closest('.dock,.extras,.phase,.strip,.hint,.back'))return
+   const overWarning=attack>=0&&e.target.closest('.notice')
+   if(sun&&!overWarning)return
+   const body=e.target.closest<HTMLElement>('[data-world]')
+   const id=body?Number(body.dataset.world):-1
+   if(id===all.length)return
+   const g=scroll.current
+   const now=performance.now()
+   const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX
+   const dy=e.shiftKey&& !e.deltaX?0:e.deltaY
+   const fresh=now-g.time>160||!!overWarning&&g.i!==attack
+   if(fresh){
+     g.i=overWarning?attack:!overview||e.target.closest('.params')?cursor:
+       (id>=0?id:hover>=0?hover:attack>=0?attack:cursor)
+     g.axis=Math.abs(dx)>Math.abs(dy)?'spin':'orbit'
+     g.amount=0
+   }
+   const i=g.i
+   if(i<0||!settings[i]?.present)return
+   e.preventDefault()
+   g.time=now
+   const vertical=g.axis==='orbit'
+   const delta=(vertical?-dy:dx)*(e.deltaMode===1?32:e.deltaMode===2?100:1)
+   if(!delta)return
+   if(Math.sign(g.amount)!==Math.sign(delta))g.amount=0
+   g.amount+=delta
+   const threshold=vertical?65:32
+   if(!fresh&&Math.abs(g.amount)<threshold)return
+   const step=Math.sign(g.amount)
+   g.amount=0
+   if(vertical)adjust(i,'orbit',settings[i].orbit+.25*step)
+   else adjust(i,'spin',Math.round(settings[i].spin*100+step*5)/100)
+ })
+ useEffect(()=>{
+   const handler=(e:WheelEvent)=>onScroll(e)
+   window.addEventListener('wheel',handler,{passive:false})
+   return ()=>window.removeEventListener('wheel',handler)
+ },[])
+ useEffect(()=>{scroll.current.time=-Infinity},[view,attack,panel,mode])
+ return <main data-ready={ready} data-aim={armed} className={'stage '+(mode==='setup'?'opening-stage':mode)+' ui'+display}>
+ <svg width="0" height="0" style={{position:'absolute'}} aria-hidden="true"><defs><clipPath id="squircle" clipPathUnits="objectBoundingBox">
+ <path d="M.5 0 C.947 0 1 .053 1 .5 S.947 1 .5 1 0 .947 0 .5 .053 0 .5 0Z"/>
+ </clipPath></defs></svg>
+ <Cinema quality={quality} mode={mode} time={filmTime} visible={hero} ready={()=>setReady(true)}/>
+ {mode==='setup'?<Setup {...{ready,show:showHero,options,update:setOptions,worlds,change:setWorlds,start}}/>:<>
+ <div className={'viewer '+view} style={{pointerEvents:paused||!playing?'none':undefined}}
+ inert={paused||!playing} onPointerLeave={clearHover}
+ onPointerDownCapture={e=>{
+   clearHover()
+   blockClick.current=false
+   if(!overview||paused||!e.isPrimary||e.button!==0)return
+   const button=(e.target as HTMLElement).closest<HTMLButtonElement>('button.body')
+   if(!button)return
+   const i=Number(button.dataset.world)
+   button.setPointerCapture(e.pointerId)
+   orbitalDrag.current={i,start:settings[i].orbit,last:pointerAngle(e),total:0,moved:false}
+ }}
+ onClickCapture={e=>{if(blockClick.current&&e.detail){e.stopPropagation();blockClick.current=false}}}
+ onPointerDown={e=>{
+   if(overview){select(-1);return}
+   e.currentTarget.setPointerCapture(e.pointerId)
+   drag.current={x:e.clientX,y:e.clientY,spin:w.spin,orbit:w.orbit}
+ }} onPointerMove={e=>{
+   hoverOrbit(e)
+   const orbit=orbitalDrag.current
+   if(orbit){
+     const angle=pointerAngle(e)
+     orbit.total+=angleDelta(orbit.last,angle)
+     orbit.last=angle
+     if(Math.abs(orbit.total)>.06)orbit.moved=true
+     if(orbit.moved){
+       blockClick.current=true
+       const speed=clamp(orbit.start+Math.round(orbit.total/.16)*.25,2)
+       if(speed!==settings[orbit.i].orbit)adjust(orbit.i,'orbit',speed)
+     }
+     return
+   }
+   const d=drag.current;if(!d)return
+   if(sun){turn(a=>a+e.movementX*.01);return}
+   const dx=e.clientX-d.x,dy=d.y-e.clientY
+   if(Math.abs(dx)>Math.abs(dy))adjust(cursor,'spin',d.spin+dx/240)
+   else adjust(cursor,'orbit',d.orbit+Math.round(dy/28)*.25)
+ }} onPointerUp={()=>{drag.current=null;orbitalDrag.current=null}}
+ onPointerCancel={()=>{drag.current=null;orbitalDrag.current=null}}>
+ <System loaded={()=>setLoaded(true)} mode={mode} time={filmTime} railVisible={!!display||rail} events={{attack,countdown,safe:attack>=0&&evaded(intercept.current,settings[attack].orbit),delivery,gravity,impact,dark:dark===1}} spread={spread} projection={projection} paused={paused} quality={quality} cursor={hover>=0?hover:attack>=0?attack:cursor} settings={settings} phase={phase} open={choose} openSun={()=>{armCruiser(false);look('sun')}} back={back} target={view} index={Math.max(0,cursor)} angle={angle} rotations={rotations}/>
+ </div>
+ {!playing?<div className="film"><button onClick={skip}>Пропустить</button></div>:<>
+ <Hands sun={sun} enabled={camera} failed={()=>setCamera(false)} overview={overview} paused={paused} action={a=>{
+   if(paused)return
+   if(a==='clap'){if(overview)advance(phase+1);else back();return}
+   const i=cursor>=0&&settings[cursor].present?cursor:present[0]
+   if(a==='pinch'){if(armed){choose(i);return}if(overview){select(i);look('planet')}else back();return}
+   if(sun){advance(phase+a.step);return}
+   if(overview&&a.axis==='horizontal'){
+     select(present[((cursor<0&&a.step<0?0:present.indexOf(cursor))+a.step+present.length)%present.length])
+   }else if(a.axis==='vertical')adjust(i,'orbit',settings[i].orbit+a.step*.25)
+   else adjust(i,'spin',settings[i].spin+a.step*.05)
+ }}/>
+ {!overview&&<button className="back sq" aria-label="К системе" onClick={back}><Arrow left/></button>}
 
+ {(!overview||cursor>=0)&&display>0&&<section className="name"><h2 key={cursor}>{sun?(gravity===1?'Солнце':'Чёрная дыра'):planets[cursor].name}</h2>{sun?(gravity===1?notes[phase]:'Ход времени ×'+gravity):'Орбита '+String(cursor+1).padStart(2,'0')+' / 07'}</section>}
+ {sun&&display>0&&<button className="params label" onClick={()=>option(6,(cycle+1)%3)}>{choices[6][cycle]}</button>}
+ {!sun&&cursor>=0&&display>0&&<section className={overview?'params overview-controls':'params'}>
+ {(['orbit','spin'] as const).map((k,i)=><label key={k}>{i?'Вращение вокруг оси':'Скорость орбиты'}
+ <small>{i?Math.round(w.spin*100)+'%':w.orbit+'×'}</small>
+ <input type="range" min="0" max={i?1:2} step={i ? .01 : .25} value={w[k]} onChange={e=>adjust(cursor,k,+e.target.value)}/></label>)}</section>}
+ {!overview&&(sun||present.length>1)&&<nav className="strip" onPointerEnter={()=>setRail(true)} onPointerLeave={()=>setRail(false)} onFocus={()=>setRail(true)} onBlur={()=>setRail(false)} aria-label={sun?'Стадии Солнца':'Планеты'}>{(sun?stages.map((_,i)=>i):present).map(i=>{
+   const title=sun?stages[i].name:planets[i].name
+   return <button key={i} aria-label={title} title={display>0?title:undefined} aria-current={sun?phase===i:cursor===i} onClick={()=>sun?advance(i):select(i)}></button>
+ })}</nav>}
+ {display>0&&<nav className="phase"><button aria-label="Предыдущая стадия" onClick={()=>advance(phase-1)}><Arrow left/></button><button key={phase} onClick={()=>{armCruiser(false);look('sun')}}>{stages[phase].name}</button><button aria-label="Следующая стадия" onClick={()=>advance(phase+1)}><Arrow/></button></nav>}
+ {display>0&&<div className="extras"><ArtifactIcons/>
+ <button className="sq" title={armed?'Отменить наведение':'Крейсер · выбрать цель'} data-armed={armed} disabled={attack>=0} onClick={()=>{
+   if(present.length<2){notify('Последняя планета защищена');return}
+   if(!overview)back()
+   hint(false);say('');armCruiser(!armed)
+ }}><span className="sr-only">Крейсер</span></button>
+ <button className="sq" title="Черепаха · добавить планету" onClick={bring}><span className="sr-only">Черепаха</span></button>
+ <button className="sq" title="Чёрная дыра · изменить ход времени" aria-pressed={gravity!==1} onClick={changeTime}><span className="sr-only">Чёрная дыра</span></button>{gravity!==1&&<small>×{gravity}</small>}
+ </div>}
+ {(notice||attack>=0)&&<button className="notice" onClick={()=>{if(attack>=0){back();select(attack)}else say('')}}>{attack>=0?'Крейсер · '+planets[attack].name+' · '+seconds+' с · '+(evaded(intercept.current,settings[attack].orbit)?'вне траектории':'прокрутите ↑ или ↓'):notice}</button>}
+ {tip&&<button className="hint" onClick={dismiss}>{matchMedia('(pointer:coarse)').matches?(sun?'Коснитесь стадии в нижнем ряду.':overview?'Коснитесь планеты для выбора, ещё раз для приближения.':'Ведите вверх или вниз для смены ритма, в стороны для вращения.'):sun?'Выберите стадию в нижнем ряду.':overview?'Наведите курсор на орбиту. Прокрутка ↑ ↓ меняет скорость орбиты, ← → меняет вращение.':'Прокрутка ↑ ↓ меняет скорость орбиты, ← → меняет вращение. Для мыши удерживайте Shift при прокрутке. G — жесты.'}　×</button>}
+ <div className={'dock '+(first||panel||tip?'visible':'')}>
+ {panel&&<PausePanel camera={camera} toggleCamera={()=>{setCamera(v=>!v);menu('')}} options={options} option={option} resume={()=>menu('')} start={start} finish={finish}/>}
+ <button className="sq" aria-label="Справка" aria-expanded={tip} onClick={()=>{menu('');if(tip)dismiss();else hint(true)}}>?</button>
+ <button className="sq black" aria-label={panel?'Закрыть меню':'Меню'} aria-expanded={!!panel} onClick={()=>{hint(false);menu(panel?'':'pause')}}><span className="plus" aria-hidden="true"/></button>
+ </div>
+ {paused&&<div className="veil" onClick={()=>menu('')}/>}
+ </>}
+ </>}
+ </main>
 }
-const surfacePalettes = Object.fromEntries(worlds.map(world => [world.kind, world.surface.map(color)]))
-function surfaceColor(world: World, x: number, y: number, z: number, height: number) {
-  const n = Math.sin(x * 10.8 + z * 9.4) * Math.cos(y * 11.7 - x * 3.6)
-  const m = Math.sin(x * 29.3 + y * 23.6) * Math.cos(z * 27.4)
-  const palette = surfacePalettes[world.kind]
-  if (world.kind === 'ice') return palette[2].clone().lerp(palette[0], THREE.MathUtils.smoothstep(height + m*.024, -.042, .03)).lerp(palette[3], Math.max(0,height)*2)
-  const shade = THREE.MathUtils.clamp(.5 + n * .25 + m * .13 + height * 1.6, 0, 1)
-  if (world.kind === 'lava') {
-    const fissure = Math.abs(Math.sin(x * 13 + Math.sin(y * 8) * 2 + z * 6)) < .085 || (shade > .82 && m > .32)
-    return fissure ? palette[3].clone().lerp(palette[2], .25) : palette[0].clone().lerp(palette[1], shade * .78)
-  }
-  if (world.kind === 'forest') {
-    const water = Math.sin(x * 5.8 + Math.cos(z * 4.2)) + Math.cos(y * 7.1 - x * 3.3)
-    if (water > 1.43 && y > -.42) return color('#4b7472').lerp(color('#7e9e96'), shade * .5)
-    return shade > .72 ? palette[1].clone().lerp(palette[3], .35) : palette[2].clone().lerp(palette[0], shade)
-  }
-  if (world.kind === 'stone') {
-    const crater = Math.sin(x * 15.5 + y * 5.2) * Math.sin(z * 14.6 - y * 9.1)
-    if (crater > .91) return palette[2].clone().lerp(palette[0], .25)
-  }
-  if (world.kind === 'sand') return palette[2].clone().lerp(palette[shade > .74 ? 3 : 0], shade)
-  return palette[2].clone().lerp(palette[shade > .7 ? 3 : 0], shade)
-}
-function makeSurface(world: World, sector: number) {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = []
-  const nx = 64, nt = 176
-  const start = edges[sector], end = edges[sector + 1]
-  for (let i = 0; i <= nx; i++) {
-    const x = start + (end - start) * i / nx
-    const radius = Math.sqrt(Math.max(0, R * R - x * x))
-    for (let j = 0; j <= nt; j++) {
-      const theta = 2 * Math.PI * j / nt
-      const cy = Math.sin(theta), cz = Math.cos(theta)
-      const h = terrain(x / R, cy * radius / R, cz * radius / R, world.kind)
-      const r = Math.max(0, radius + h * Math.min(1, radius * 4))
-      const yy = cy * r, zz = cz * r
-      positions.push(x, yy, zz)
-      const c = surfaceColor(world, x / R, yy / R, zz / R, h)
-      colors.push(c.r, c.g, c.b)
-    }
-  }
-  for (let i = 0; i < nx; i++) for (let j = 0; j < nt; j++) {
-    const a = i * (nt + 1) + j, b = a + nt + 1
-    indices.push(a, b, a + 1, a + 1, b, b + 1)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-function makeCut(world: World, x: number) {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = []
-  const radius = Math.sqrt(Math.max(0, R * R - x * x))
-  const rings = 30, around = 176
-  const palette = world.inside.map(color)
-  for (let i = 0; i <= rings; i++) {
-    const r = radius * i / rings
-    for (let j = 0; j <= around; j++) {
-      const t = 2 * Math.PI * j / around
-      const grain = Math.sin(t * 15 + i * 3) * .014 + Math.cos(t * 29 - i * 7) * .008
-      const relief = terrain(x/R, Math.sin(t)*radius/R, Math.cos(t)*radius/R, world.kind)
-      const radial = r + relief*i/rings + grain*Math.sin(Math.PI*i/rings)
-      positions.push(x + grain*Math.sin(Math.PI*i/rings), Math.sin(t)*radial, Math.cos(t)*radial)
-      const layer = Math.sin(i * 1.25 + Math.sin(t * 9) * 1.1) * .5 + .5
-      let c = palette[0].clone().lerp(palette[1], .22 + layer * .4)
-      if (i > rings - 5) c.lerp(palette[2], (i - rings + 5) / 5 * .85)
-      if (world.kind === 'lava' && (Math.sin(t * 19 + i * 2.4) > .76 || i > rings - 3)) c.lerp(palette[2], .8)
-      colors.push(c.r, c.g, c.b)
-    }
-  }
-  for (let i = 0; i < rings; i++) for (let j = 0; j < around; j++) {
-    const a = i * (around + 1) + j, b = a + around + 1
-    indices.push(a, b, a + 1, a + 1, b, b + 1)
-  }
-  const geometry = new THREE.BufferGeometry()
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(indices)
-  geometry.computeVertexNormals()
-  return geometry
-}
-function Details({ world, sector }: { world: World; sector: number }) {
-  const ref = useRef<THREE.InstancedMesh>(null)
-  const count = world.kind === 'forest' ? 700 : world.kind === 'ice' ? 115 : world.kind === 'stone' ? 100 : world.kind === 'lava' ? 95 : 90
-  useEffect(() => {
-    if (!ref.current) return
-    const dummy = new THREE.Object3D()
-    let placed = 0, attempt = 0
-    while (placed < count && attempt < count * 12) {
-      attempt++
-      const x = -R + rand(attempt * 3.13 + sector * 35) * R * 2
-      if (x < edges[sector] + .035 || x > edges[sector + 1] - .035) continue
-      const theta = rand(attempt * 7.77 + sector * 43) * Math.PI * 2
-      const radius = Math.sqrt(R * R - x * x)
-      const y = Math.sin(theta) * radius, z = Math.cos(theta) * radius
-      const h = terrain(x / R, y / R, z / R, world.kind)
-      const p = new THREE.Vector3(x, y + Math.sin(theta)*h, z + Math.cos(theta)*h)
-      dummy.position.copy(p)
-      dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), p.clone().normalize())
-      const size = world.kind === 'forest' ? .055 + rand(attempt * 13) * .065 : .027 + rand(attempt * 13) * .05
-      dummy.scale.set(size, size * (world.kind === 'ice' ? 1.5 : world.kind === 'forest' ? 1.8 : 1.2), size)
-      if (world.kind === 'forest' && Math.sin(x/R*5.8+Math.cos(z/R*4.2))+Math.cos(y/R*7.1-x/R*3.3)>1.38) continue
-      dummy.rotateY(theta)
-      dummy.scale.multiplyScalar(.45 + rand(attempt*17)*.65)
-      ref.current.setColorAt(placed, new THREE.Color().setScalar(.45 + rand(attempt*8)*.55))
-      dummy.updateMatrix()
-      ref.current.setMatrixAt(placed++, dummy.matrix)
-    }
-    ref.current.count = placed
-    ref.current.instanceMatrix.needsUpdate = true
-  }, [world, sector, count])
-  const geometry = <icosahedronGeometry args={[1, world.kind === 'forest' ? 1 : 0]} />
-  const tint = { ice: '#d8eff0', forest: '#254b2c', stone: '#777267', lava: '#f45118', sand: '#a37a4a' }[world.kind]
-  return <instancedMesh ref={ref} args={[undefined, undefined, count]}>{geometry}<meshStandardMaterial color={tint} roughness={.94} emissive={world.kind === 'lava' ? '#a32a09' : '#000000'} emissiveIntensity={world.kind === 'lava' ? 1.8 : 0} /></instancedMesh>
-}
-function FissureMist({sector}: {sector:number}) {
-  const plume = useRef<THREE.Points>(null)
-  const geometry = useMemo(() => {
-    const points = []
-    for (let i = 0; i < 85; i++) {
-      const spread = rand(i + 7)
-      const angle = .65 + .22*Math.sin(sector*3) + spread*.12
-      const radius = Math.sqrt(R*R - edges[sector+1]**2) + spread*.28
-      points.push(edges[sector+1] + (rand(i+30)-.5)*(.025+spread*.14), Math.sin(angle)*radius, Math.cos(angle)*radius)
-    }
-    return new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(points,3))
-  },[sector])
-  return <points ref={plume} geometry={geometry}><shaderMaterial transparent depthWrite={false}
-    vertexShader={`void main(){vec4 p=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*p;gl_PointSize=75./-p.z;}`}
-    fragmentShader={`void main(){float a=1.-smoothstep(0.,.5,length(gl_PointCoord-.5));gl_FragColor=vec4(.18,.16,.15,a*.055);}`} /></points>
-}
-function Sector({ world, index, geometry, selected, speed }: { world: World; index: number; geometry: { surface: THREE.BufferGeometry; left: THREE.BufferGeometry; right: THREE.BufferGeometry }; selected: boolean; speed: number }) {
-  const group = useRef<THREE.Group>(null)
-  useFrame((_, delta) => {
-    if (!group.current) return
-    group.current.rotation.x += Math.min(delta, .05) * speed
-    group.current.position.z = THREE.MathUtils.damp(group.current.position.z, selected ? .09 : 0, 9, delta)
-  })
-  return <group ref={group} userData={{ sector: index }} position={[(index - 1.5) * .125, 0, 0]} >
-    <mesh castShadow receiveShadow geometry={geometry.surface}><meshStandardMaterial vertexColors roughness={world.kind === 'ice' ? .78 : 1} metalness={0} side={THREE.DoubleSide} flatShading emissive={selected ? '#567b91' : '#000000'} emissiveIntensity={selected ? .55 : 0} /></mesh>
-    {index > 0 && <mesh receiveShadow geometry={geometry.left}><meshStandardMaterial vertexColors roughness={1} side={THREE.DoubleSide} flatShading /></mesh>}
-    {index < 3 && <mesh receiveShadow geometry={geometry.right}><meshStandardMaterial vertexColors roughness={1} side={THREE.DoubleSide} flatShading /></mesh>}
-    {world.kind === 'lava' && index < 3 && <FissureMist sector={index} />}
-    <Details world={world} sector={index} />
-  </group>
-}
-type Slab = { surface: THREE.BufferGeometry; left: THREE.BufferGeometry; right: THREE.BufferGeometry }
-const geometryCache = new Map<World, Slab[]>()
-function getGeometry(world:World) {
-  let slabs = geometryCache.get(world)
-  if (!slabs) {
-    const cuts = edges.slice(1,-1).map(x=>makeCut(world,x))
-    slabs = Array.from({length:4},(_,i)=>({surface:makeSurface(world,i),left:cuts[Math.max(0,i-1)],right:cuts[Math.min(2,i)]}))
-    geometryCache.set(world,slabs)
-  }
-  return slabs
-}
-function Planet({ world, selectedSector, sectorSpeeds, spinSpeed, manualAngle, touchMode }: { world: World; selectedSector: number | null; sectorSpeeds: number[]; spinSpeed: number; manualAngle: number; touchMode: boolean }) {
-  const spinning = useRef<THREE.Group>(null)
-  const rotation = useRef(0)
-  const geometries = useMemo(() => getGeometry(world), [world])
-  useFrame((_, delta) => {
-    rotation.current += Math.min(delta, .05) * spinSpeed
-    if (spinning.current) spinning.current.rotation.y = (touchMode ? Math.sin(rotation.current * 8) * .075 : rotation.current) + manualAngle
-  })
-  return <group rotation={[.13, -.48, -.66]}><group ref={spinning}>
-    {geometries.map((g, i) => <Sector key={i} world={world} index={i} geometry={g} selected={selectedSector === i} speed={sectorSpeeds[i]} />)}
-  </group></group>
-}
-function CameraFit() {
-  const { camera, size, setDpr, gl } = useThree()
-  const lastShadowFrame = useRef(-1)
-  useFrame(({clock}) => {
-    if (clock.elapsedTime - lastShadowFrame.current >= 1/15) {
-      gl.shadowMap.needsUpdate = true
-      lastShadowFrame.current = clock.elapsedTime
-    }
-  })
-  useEffect(() => {
-    gl.shadowMap.autoUpdate = false
-    const pixelBudget = 1920 * 1080
-    setDpr(Math.min(window.devicePixelRatio, 1.25, Math.sqrt(pixelBudget/(size.width*size.height))))
-    camera.position.z = Math.max(7.2, 5.6 * size.height / size.width)
-    camera.updateProjectionMatrix()
-  }, [camera, gl, setDpr, size.width, size.height])
-  return null
-}
-function SectorPicker({ picker }: { picker: React.RefObject<((x: number, y: number) => number | null) | null> }) {
-  const { camera, gl, scene } = useThree()
-  useEffect(() => {
-    const raycaster = new THREE.Raycaster()
-    const point = new THREE.Vector2()
-    picker.current = (x, y) => {
-      const bounds = gl.domElement.getBoundingClientRect()
-      point.set((x - bounds.left) / bounds.width * 2 - 1, -(y - bounds.top) / bounds.height * 2 + 1)
-      raycaster.setFromCamera(point, camera)
-      for (const hit of raycaster.intersectObjects(scene.children, true)) {
-        let object: THREE.Object3D | null = hit.object
-        while (object) {
-          if (typeof object.userData.sector === 'number') return object.userData.sector
-          object = object.parent
-        }
-      }
-      return null
-    }
-    return () => { picker.current = null }
-  }, [camera, gl, scene, picker])
-  return null
-}
-function App() {
-  const [index, setIndex] = useState(0)
-  const [selectedSector, setSelectedSector] = useState<number | null>(null)
-  const [settings, setSettings] = useState(initialSettings)
-  const {spin:spinSpeed, speeds:sectorSpeeds} = settings[index]
-  const setSectorSpeeds = (update:(values:number[])=>number[]) => setSettings(previous =>
-    previous.map((world,i)=>i===index ? {...world,speeds:update(world.speeds)} : world))
-  const setSpinSpeed = (update:(value:number)=>number) => setSettings(previous =>
-    previous.map((world,i)=>i===index ? {...world,spin:update(world.spin)} : world))
-  const [manualAngle, setManualAngle] = useState(0)
-  const [touchMode, setTouchMode] = useState(() => window.matchMedia('(pointer: coarse), (max-width: 700px)').matches)
-  const [offset, setOffset] = useState(0)
-  const [animating, setAnimating] = useState(false)
-  useEffect(() => { void engine.update(settings) }, [settings])
-  useEffect(() => () => engine.dispose(), [])
-  const picker = useRef<((x: number, y: number) => number | null) | null>(null)
-  const pointer = useRef<{ x: number; y: number; type: string; sector: number | null; lastStep: number; gesture: 'horizontal' | 'vertical' | null } | null>(null)
-  const wheel = useRef({ x: 0, y: 0, axis: null as 'x' | 'y' | null, last: 0 })
-  const locked = useRef(false)
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const frame = useRef<number | null>(null)
-  const switchWorld = (direction: number, target?: number) => {
-    if (locked.current) return
-    locked.current = true
-    setAnimating(true)
-    setOffset(-direction * window.innerWidth)
-    timer.current = setTimeout(() => {
-      setIndex(value => target ?? (value + direction + worlds.length) % worlds.length)
-      setSelectedSector(null)
-      setManualAngle(0)
-      setAnimating(false)
-      setOffset(direction * Math.min(window.innerWidth * .65, 440))
-      frame.current = requestAnimationFrame(() => {
-        frame.current = requestAnimationFrame(() => {
-          setAnimating(true)
-          setOffset(0)
-          timer.current = setTimeout(() => { locked.current = false; setAnimating(false) }, 300)
-        })
-      })
-    }, 230)
-  }
-  useEffect(() => () => {
-    if (timer.current) clearTimeout(timer.current)
-    if (frame.current) cancelAnimationFrame(frame.current)
-  }, [])
-  useEffect(() => {
-    const query = window.matchMedia('(pointer: coarse), (max-width: 700px)')
-    const update = () => setTouchMode(query.matches)
-    query.addEventListener('change', update)
-    return () => query.removeEventListener('change', update)
-  }, [])
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const isPlus = event.code === 'Equal' || event.code === 'NumpadAdd' || event.key === '+'
-      const isMinus = event.code === 'Minus' || event.code === 'NumpadSubtract' || event.key === '-'
-      const digit = !event.altKey && !event.metaKey && !event.ctrlKey && /^(?:Digit|Numpad)[1-5]$/.test(event.code)
-        ? Number(event.code.slice(-1)) - 1 : null
-      if (digit !== null) {
-        event.preventDefault()
-        if (digit !== index) switchWorld(digit > index ? 1 : -1, digit)
-      } else if (event.altKey && (event.key === 'ArrowLeft'  || event.key === 'ArrowRight')) {
-        event.preventDefault()
-        switchWorld(event.key === 'ArrowRight' ? 1 : -1)
-      } else if (event.altKey && (isPlus || isMinus)) {
-        event.preventDefault()
-        setSpinSpeed(value => THREE.MathUtils.clamp(value + (isPlus ? .02 : -.02), 0, .25))
-      } else if (!event.altKey && (isPlus || isMinus)) {
-        event.preventDefault()
-        if (selectedSector === null) setManualAngle(value => value + (isPlus ? 1 : -1) * Math.PI / 12)
-        else {
-          void engine.unlock()
-          setSectorSpeeds(values => values.map((value,i)=>i===selectedSector ? swipeSectorSpeed(value,isPlus ? 1 : -1,.25) : value))
-        }
-      } else if (!event.altKey && !event.metaKey && !event.ctrlKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-        event.preventDefault()
-        setSelectedSector(value => value === null ? (event.key === 'ArrowUp' ? 0 : 3) : (value + (event.key === 'ArrowUp' ? 1 : 3)) % 4)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [selectedSector,index])
-  const onWheel = (event: React.WheelEvent<HTMLElement>) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.deltaMode !== 0) return
-    if (window.matchMedia('(pointer: coarse)').matches) return
-    const now = performance.now()
-    const gesture = wheel.current
-    if (now - gesture.last > 220) {
-      gesture.x = 0
-      gesture.y = 0
-      gesture.axis = null
-    }
-    gesture.last = now
-    const dx = event.deltaX
-    const dy = event.deltaY
-    if (!gesture.axis && Math.max(Math.abs(dx), Math.abs(dy)) >= 2) {
-      if (Math.abs(dx) > Math.abs(dy) * 1.35) gesture.axis = 'x'
-      else if (Math.abs(dy) > Math.abs(dx) * 1.35) gesture.axis = 'y'
-    }
-    if (gesture.axis === 'x') {
-      gesture.x += dx
-      if (Math.abs(gesture.x) >= 70 && !locked.current) {
-        switchWorld(gesture.x > 0 ? 1 : -1)
-        gesture.x = 0
-        gesture.axis = null
-        gesture.last = now
-      }
-    } else if (gesture.axis === 'y') {
-      gesture.y += dy
-      if (Math.abs(gesture.y) >= 55) {
-        const direction = gesture.y < 0 ? 1 : -1
-        setSelectedSector(value => value === null ? (direction > 0 ? 0 : 3) : (value + direction + 4) % 4)
-        gesture.y = 0
-        gesture.axis = null
-        gesture.last = now
-      }
-    }
-  }
-  const onDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'touch') void engine.unlock()
-    if (locked.current) return
-    pointer.current = { x: event.clientX, y: event.clientY, type: event.pointerType, sector: picker.current?.(event.clientX, event.clientY) ?? null, lastStep: 0, gesture: null }
-    setAnimating(false)
-  }
-  const onMove = (event: PointerEvent) => {
-    const active = pointer.current
-    if (!active || locked.current) return
-    const dx = event.clientX - active.x, dy = event.clientY - active.y
-    if (!active.gesture && Math.max(Math.abs(dx), Math.abs(dy)) > 12) {
-      active.gesture = classifyGesture(dx, dy, active.type === 'touch', active.sector !== null)
-    }
-    if (active.gesture === 'vertical' && active.sector !== null) {
-      const step = Math.trunc(-dy / 30)
-      const difference = step - active.lastStep
-      if (difference) {
-        const sector = active.sector
-        active.lastStep = step
-        setSelectedSector(sector)
-        setSectorSpeeds(values => values.map((value, i) => i === sector ? swipeSectorSpeed(value, difference) : value))
-      }
-    } else if (active.gesture === 'horizontal') setOffset(Math.max(-260, Math.min(260, dx)))
-  }
-  const onUp = (event: PointerEvent) => {
-    const active = pointer.current
-    if (!active) return
-    const dx = event.clientX - active.x
-    pointer.current = null
-    if (!active.gesture && Math.hypot(dx, event.clientY - active.y) <= 12 && active.sector !== null) setSelectedSector(active.sector)
-    if (active.gesture === 'horizontal' && Math.abs(dx) > 55) switchWorld(dx < 0 ? 1 : -1)
-    else { setAnimating(true); setOffset(0) }
-  }
-  useEffect(() => {
-    window.addEventListener('pointermove', onMove, true)
-    window.addEventListener('pointerup', onUp, true)
-    return () => {
-      window.removeEventListener('pointermove', onMove, true)
-      window.removeEventListener('pointerup', onUp, true)
-    }
-  })
-  return <main className="stage" tabIndex={0} data-world={worlds[index].kind} data-sector={selectedSector ?? ''} data-touch-mode={touchMode} data-spin-speed={spinSpeed.toFixed(3)} data-sector-speeds={sectorSpeeds.map(speed => speed.toFixed(2)).join(',')} data-manual-angle={manualAngle.toFixed(3)} aria-label={`Планета ${worlds[index].name}. ${selectedSector === null ? 'Сектор не выбран.' : `Выбран сектор ${selectedSector + 1}.`} Перетащите в сторону или нажмите Option и стрелку для смены планеты. Стрелки вверх и вниз выбирают сектора. Плюс и минус вращают выбранный сектор.`}>
-    <div className="viewer" onWheel={onWheel} onPointerDownCapture={onDown} onPointerCancel={() => { pointer.current = null; setAnimating(true); setOffset(0) }}>
-      <div className={animating ? 'planet-shell animating' : 'planet-shell'} style={{ transform: `translate3d(${offset}px,0,0)` }}><Canvas shadows camera={{ position: [0, 0, 7.2], fov: 40 }} dpr={[1, 1.25]} gl={{ antialias: true, alpha: false, powerPreference: 'high-performance' }}><color attach="background" args={['#ffffff']} /><CameraFit /><SectorPicker picker={picker} /><ambientLight intensity={.82} /><directionalLight castShadow shadow-normalBias={.018} shadow-bias={-.00015} shadow-mapSize={[768,768]} shadow-camera-left={-2.2} shadow-camera-right={2.2} shadow-camera-top={2.2} shadow-camera-bottom={-2.2} position={[-3, 5, 7]} intensity={2.7} color="#ffffff" /><directionalLight position={[4, -3, -4]} intensity={1.25} color="#b9d2e2" /><Planet key={worlds[index].kind} world={worlds[index]} selectedSector={selectedSector} sectorSpeeds={sectorSpeeds} spinSpeed={window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : spinSpeed} manualAngle={manualAngle} touchMode={touchMode} /></Canvas></div>
-    </div>
-  </main>
-}
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>)
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>)
