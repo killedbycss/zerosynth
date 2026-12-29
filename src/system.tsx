@@ -1,12 +1,16 @@
 import {Corona} from './vfx'
-import {Accretion,Singularity,transfer} from './space/eclipse'
+import {Singularity,transfer} from './space/eclipse'
 import {renderScale} from './budget'
 import {FrameStats,showFps,stress} from './performance'
-import {ramp,finale,ignition,collapseAt,phaseDuration,attackDuration,passDuration,towPath,handoff,type Mode} from './motion'
-import {Flights,type Manifest} from './artifacts'
+import {ramp,finale,ignition,phaseDuration,passDuration,handoff,type Mode} from './motion'
+import type {Manifest} from './artifacts'
+import {Flights} from './scene/flights'
+import {Mist} from './scene/mist'
+import {shellUniforms} from './scene/atmosphere'
+import {collapseCue} from './scene/collapse'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree, useLoader } from '@react-three/fiber'
-import { Group, TextureLoader, Vector3 } from 'three'
+import { Group, TextureLoader } from 'three'
 import { Planet, planets, stages, SolarCycle, source } from './space/models'
 import type { Rotation } from './space/rotation'
 import {advanceOrbit,type initialSettings} from './orbit'
@@ -43,9 +47,8 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
 
   const [fx]=useState(()=>transfer(!!events.dark))
   const lastNight=useRef(-1)
-  const [beam]=useState(()=>({start:{value:new Vector3()},end:{value:new Vector3()},power:{value:0}}))
+  const [mist]=useState(()=>shellUniforms(fx.night))
   const pulse=useRef(slots.map(()=>({value:0}))).current
-  const cracks=useRef(slots.map(()=>({value:0}))).current
   const reveal=useRef(0)
   const delivered=useRef({key:0,age:Infinity,side:1})
   const cameraDistance = height*1.4
@@ -54,7 +57,7 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
   const available = Math.min(height*.344,rail-center-32,width*(width<height?.36:.24))
   const motion = useRef({
     transforms:slots.map(()=>''),theta:[...angles], selected, phase, width, height, progress:1, spread:phase, initialPhase:phase, solarProgress:1,
-    initialSize:stages[phase].size,origin:slots.map(()=>({x:0,y:0,z:0,r:1})), lastHit:-100,lastPath:-1,pathPhase:-1,
+    collapse:0,previous:phase,elapsed:0,initialSize:stages[phase].size,origin:slots.map(()=>({x:0,y:0,z:0,r:1})), lastHit:-100,lastPath:-1,pathPhase:-1,
   })
 
   useFrame(({camera,gl},dt) => {
@@ -92,6 +95,7 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
     if (phase!==m.phase) {
       m.initialSize=fx.size.value
       m.initialPhase = m.spread
+      m.previous=m.phase
       m.phase = phase
       m.solarProgress = 0
     }
@@ -122,19 +126,27 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
         g.scale.setScalar(miniSize*t*(i===phase?1.14:.81))
       })
     }
-    if(delivered.current.key!==events.delivery)delivered.current={key:events.delivery,age:0,side:0}
+    if(delivered.current.key!==events.delivery)delivered.current={key:events.delivery,age:events.delivery?0:Infinity,side:0}
     delivered.current.age+=Math.min(.16,dt)
     const closing=events.gravity!==1&&mode==='play'
-    fx.collapse.value=Math.min(1,Math.max(0,fx.collapse.value+delta*(closing?1/2.95:-1/2.98)))
-    const c=fx.collapse.value
-    const collapse=collapseAt(c)
-    fx.rebirth.value+=((closing?0:1)-fx.rebirth.value)*(1-Math.exp(-delta*4))
+    m.collapse=Math.min(1,Math.max(0,m.collapse+delta*(closing?1/2.95:-1/2.98)))
+    const c=m.collapse,age=1+3.9*c
+    const collapse=collapseCue(phase,age)
+    const p=ease(m.solarProgress)
+    const weight=(id:number)=>((m.previous===id?1-p:0)+(phase===id?p:0))*collapse.fade
+    m.elapsed+=reduced.matches?0:delta
+    mist.origin.value=c>0?phase:-1
+    mist.pull.value=collapse.pull
+    mist.flash.value=collapse.flash
+    mist.cloud.value=weight(0)
+    mist.proto.value=weight(1)
+    mist.shell.value=weight(5)
+    mist.age.value=phase===5?1+3.9*m.solarProgress:m.previous===5&&p<1?4.9:age+.28*m.elapsed
+    mist.fall.value=collapse.gas
+    fx.collapse.value=collapse.lens
     fx.heat.value=collapse.heat
-    fx.stream.value=collapse.stream
-    fx.progress.value=m.solarProgress
-    fx.wave.value=Math.sin(Math.PI*m.solarProgress)**2*(1-ramp(c,0,.38))
+    fx.wave.value=.34*Math.sin(Math.PI*m.solarProgress)*(1-c)
     const night=Number(mode==='play'&&!!events.dark)
-    if(mode!=='play')beam.power.value=0
     fx.night.value+=Math.sign(night-fx.night.value)*Math.min(Math.abs(night-fx.night.value),delta/1.03)
     if(lastNight.current!==fx.night.value){
       lastNight.current=fx.night.value
@@ -148,8 +160,6 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
       if (!group || !button) return
       const solar = i===sunIndex
       pulse[i].value=0
-      cracks[i].value=mode==='play'&&events.attack===i&&!events.safe?
-        ramp(attackDuration-events.countdown.current,7.48,7.99):0
       const focus = selected===i
       const slotX = solar?0:(active.indexOf(i)-(active.length-1)/2)*spacing
       let x = slotX, y = rail, z = 0
@@ -190,11 +200,12 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
           }
           radius = Math.max(6,unit*sizes[i]/2)*ramp(expand,.14,.92)*(1+.21*pulse[i].value)
           if(events.delivery&&events.delivery%10===i&&delivered.current.age<passDuration*handoff){
-            const p=delivered.current.age/passDuration
-            const side=delivered.current.side|| (delivered.current.side=x>width*.115?-1:1)
-            const path=towPath(p,x,-y,width,unit*100,side)
-            x=path.x
-            y=-path.y
+            const age=delivered.current.age,q=age/(passDuration*handoff)
+            const side=delivered.current.side||(delivered.current.side=x<0?-1:1)
+            const extent=width*.5-x*side+14*unit
+            const settle=1-ramp(age,9.84,passDuration*handoff)
+            x+=side*(extent*(1-q)**2+.8*unit*Math.sin(age*1.06)*settle)
+            y-=unit*(3.8*Math.sin(age*.62)+.8*Math.sin(age*1.16))*settle
           }
         }
       } else if (focus) {
@@ -205,11 +216,8 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
       }
       if(solar){
         const star=group.children[0]
-        fx.size.value=mix(m.initialSize,stages[phase].size,ease(m.solarProgress))
-        fx.tint.value.setHex(stages[phase].tint).convertLinearToSRGB()
-        const rebirth=fx.rebirth.value*ramp(c,.015,.25)*(1-ramp(c,.25,.53))
-        star.scale.setScalar(collapse.radius*(1+.083*rebirth))
-        star.rotation.z=collapse.twist
+        fx.size.value=mix(m.initialSize,phase===5?.23:stages[phase].size,p)
+        star.scale.setScalar(collapse.radius)
         star.visible=collapse.radius>.001
         y*=1-ease(c)
       }
@@ -232,25 +240,24 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
         if(m.transforms[i]!==transform){m.transforms[i]=transform;button.style.transform=transform}
       }
     })
-  })
+  },-2)
   return <>
-    {mode!=='end'&&<Flights overview={mode==='play'&&selected<0} beam={beam} night={fx.night} groups={groups} events={events} age={delivered}/>}
+    {mode!=='end'&&<Flights overview={mode==='play'&&selected<0} orbit={motion} settings={settings} phase={phase} night={fx.night} groups={groups} events={events} age={delivered}/>}
     {selected>=0&&selected<sunIndex&&active.length>1&&<group ref={mini}><Suspense fallback={null}>
       <Planet key={selected} index={selected} detail={false} rotation={rotations[selected]} speed={0} moving={settings[selected].orbit>0}/>
     </Suspense></group>}
     {selected===sunIndex&&<group ref={solarRail}>{stages.map((s,i)=><group key={s.name}><SolarCycle night={fx.night} phase={i} detail={false} angle={0}/></group>)}</group>}
     <group ref={node => {groups.current[sunIndex] = node}}>
-      <group><SolarCycle phase={phase} detail={selected===sunIndex} angle={angle} fx={fx}/></group>
-      <group renderOrder={4}><Accretion uniforms={fx}/></group>
+      <group><SolarCycle phase={phase===5?6:phase} detail={selected===sunIndex} angle={angle} fx={fx}/></group>
+      <Mist uniforms={mist} detail={selected===sunIndex}/>
       <group renderOrder={5}><Singularity night={fx.night} collapse={fx.collapse} angle={angle}/></group>
     </group>
     {planets.map((planet,i) => {
       const state = settings[i]
       return <group key={planet.name} ref={node => {groups.current[i] = node}}>
         <Corona pulse={pulse[i]}/>
-        <Corona pulse={cracks[i]} fracture/>
         <Suspense fallback={null}>
-          <Planet index={i} beam={beam} night={fx.night} detail={selected===i} rotation={rotations[i]} moving={state.orbit>0} speed={state.spin*.48}/>
+          <Planet index={i} night={fx.night} detail={selected===i} rotation={rotations[i]} moving={state.orbit>0} speed={state.spin*.48}/>
         </Suspense>
       </group>
     })}
@@ -308,9 +315,9 @@ export function System({loaded,mode,events,railVisible,time,spread,projection,pa
   const [hovered,setHovered] = useState(-1)
   const selected = target==='system' ? -1 : target==='sun' ? sunIndex : index
   return <>
-    <Canvas frameloop={paused?"never":"always"} camera={{position:[0,0,1400],fov:2*Math.atan(.5/1.4)*180/Math.PI,near:1,far:30000}} dpr={scale*[1,.91,.81][level]}
+    <Canvas frameloop={paused?"never":"always"} camera={{position:[0,0,1400],fov:2*Math.atan(.5/1.4)*180/Math.PI,near:1,far:30000}} dpr={scale*[1,.86,.72][level]}
       gl={{antialias:true, alpha:true, powerPreference:'high-performance'}}>
-      <FrameStats quality={quality} change={change} playing={mode==='play'}/>
+      <FrameStats events={events} quality={quality} change={change} playing={mode==='play'}/>
       {mode==='intro'&&<Suspense fallback={null}><FirstFrame loaded={loaded}/></Suspense>}
 
       <Orbits mode={mode} events={events} time={time} railVisible={railVisible} spread={spread} dot={dot} path={path} rotations={rotations} buttons={buttons} hovered={hovered<0 ? cursor : hovered}

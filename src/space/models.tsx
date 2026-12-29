@@ -164,6 +164,7 @@ function Sun({phase,detail,angle,showing,order,remove,fx,night,solidPair}:SolarP
     uniforms.time.value += Math.min(dt,.12)
     if (star.current) star.current.rotation.y = uniforms.time.value*.107
   })
+  if(fx&&!spec.radius)return null
   return <group ref={layer} renderOrder={order+1}>
     {spec.radius ? <>
       <group rotation-y={angle}>

@@ -53,7 +53,7 @@ function App(){
  const [notice,say]=useState('')
  const elapsed=useRef(0),event=useRef(0),intercept=useRef(0)
  const [gravity,warp]=useState(1)
- const countdown=useRef(0)
+ const countdown=useRef(0),blocked=useRef(false)
  const [seconds,remaining]=useState(0)
  const messageTime=useRef(0)
  const [projection,project]=useState(false)
@@ -133,6 +133,7 @@ function App(){
    if(i<0||attack>=0||!settings[i]?.present)return
    if(present.length<2){notify('Последняя планета защищена');return}
    if(!overview)back()
+   blocked.current=false
    intercept.current=settings[i].orbit
    countdown.current=attackDuration+(overview?0:.86);remaining(attackDuration)
    target(i)
@@ -168,7 +169,8 @@ function App(){
      countdown.current=Math.max(0,countdown.current-dt)
      remaining(Math.min(attackDuration,Math.ceil(countdown.current)))
      if(attack>=0&&countdown.current<=0){
-       if(!evaded(intercept.current,settings[attack].orbit)){
+       if(blocked.current)notify('Атака отменена · траектория перекрыта')
+       else if(!evaded(intercept.current,settings[attack].orbit)){
          set(prev=>prev.map((s,i)=>i===attack?{...tune(s,0),present:false}:s))
          if(cursor===attack){select(-1);back()}
          hit(n=>n+1)
@@ -323,7 +325,7 @@ function App(){
    else adjust(cursor,'orbit',d.orbit+Math.round(dy/28)*.25)
  }} onPointerUp={()=>{drag.current=null;orbitalDrag.current=null}}
  onPointerCancel={()=>{drag.current=null;orbitalDrag.current=null}}>
- <System loaded={()=>setLoaded(true)} mode={mode} time={filmTime} railVisible={!!display||rail} events={{attack,countdown,safe:attack>=0&&evaded(intercept.current,settings[attack].orbit),delivery,gravity,impact,dark:dark===1}} spread={spread} projection={projection} paused={paused} quality={quality} cursor={hover>=0?hover:attack>=0?attack:cursor} settings={settings} phase={phase} open={choose} openSun={()=>{armCruiser(false);look('sun')}} back={back} target={view} index={Math.max(0,cursor)} angle={angle} rotations={rotations}/>
+ <System loaded={()=>setLoaded(true)} mode={mode} time={filmTime} railVisible={!!display||rail} events={{attack,countdown,blocked,safe:attack>=0&&evaded(intercept.current,settings[attack].orbit),delivery,gravity,impact,dark:dark===1}} spread={spread} projection={projection} paused={paused} quality={quality} cursor={hover>=0?hover:attack>=0?attack:cursor} settings={settings} phase={phase} open={choose} openSun={()=>{armCruiser(false);look('sun')}} back={back} target={view} index={Math.max(0,cursor)} angle={angle} rotations={rotations}/>
  </div>
  {!playing?<div className="film"><button onClick={skip}>Пропустить</button></div>:<>
  <Hands sun={sun} enabled={camera} failed={()=>setCamera(false)} overview={overview} paused={paused} action={a=>{

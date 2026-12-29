@@ -1,5 +1,6 @@
 import {useFrame,useThree} from '@react-three/fiber'
 import {useEffect,useMemo} from 'react'
+import type {Manifest} from './artifacts'
 import {FrameBudget} from './budget'
 export const showFps=new URLSearchParams(location.search).has('fps')
 export const stress=import.meta.env.DEV&&new URLSearchParams(location.search).has('stress')
@@ -35,9 +36,11 @@ function loadTest(canvas:HTMLCanvasElement){
  }
 }
 
-export function FrameStats({quality,change,playing}:{quality:number;change:(level:number)=>void;playing:boolean}){
+export function FrameStats({quality,change,playing,events}:{events:Manifest;quality:number;change:(level:number)=>void;playing:boolean}){
  const gl=useThree(s=>s.gl)
  const aa=useMemo(()=>showFps?gl.getContext().getParameter(gl.getContext().SAMPLES):0,[gl])
+ const log=useMemo(()=>({attack:-1,gravity:1,impact:0,delivery:0,collapse:0,debris:0,swim:0,
+   windows:new Map<string,{frames:number,seconds:number}>()}),[playing])
  const sample=useMemo(()=>({dts:[] as number[],seconds:0,report:():string=>'',budget:new FrameBudget()}),[quality,playing])
  useEffect(()=>{
    if(stress&&playing){
@@ -53,13 +56,32 @@ export function FrameStats({quality,change,playing}:{quality:number;change:(leve
      if(level!==undefined)change(level)
    }
    if(!showFps&&!stress)return
+   if(playing&&showFps){
+     if(events.gravity!==log.gravity){
+       if(events.gravity===1||log.gravity===1){log.collapse=3;log.windows.delete('коллапс')}
+       log.gravity=events.gravity
+     }
+     if(events.attack!==log.attack){
+       if(events.attack>=0)for(const name of ['портал','полёт','удар'])log.windows.delete(name)
+       log.attack=events.attack
+     }
+     if(events.impact!==log.impact){log.impact=events.impact;log.debris=5;log.windows.delete('распад')}
+     if(events.delivery!==log.delivery){log.delivery=events.delivery;log.swim=21.5;log.windows.delete('черепаха')}
+     const left=events.countdown.current
+     const name=log.collapse>0?'коллапс':events.attack>=0?(left>5.8?'портал':left>1.25?'полёт':'удар'):
+       log.debris>0?'распад':log.swim>0?'черепаха':'обзор'
+     const bucket=log.windows.get(name)??{frames:0,seconds:0}
+     bucket.frames++;bucket.seconds+=dt
+     log.windows.set(name,bucket)
+     log.collapse-=dt;log.swim-=dt;log.debris-=dt
+   }
    sample.dts.push(dt)
    sample.seconds+=dt
    if(sample.seconds<2)return
    const label=document.getElementById('fps')
    const frames=sample.dts.length
    const p95=sample.dts.sort((a,b)=>a-b)[Math.floor((frames-1)*.95)]*1000
-   if(label)label.textContent=(frames/sample.seconds).toFixed(1)+' FPS · p95 '+p95.toFixed(1)+' ms · '+gl.domElement.width+' × '+gl.domElement.height+' · MSAA ×'+aa+sample.report()
+   if(label)label.textContent=(frames/sample.seconds).toFixed(1)+' FPS · p95 '+p95.toFixed(1)+' ms · '+gl.domElement.width+' × '+gl.domElement.height+' · MSAA ×'+aa+sample.report()+Array.from(log.windows,([name,b])=>' · '+name+' '+(b.frames/b.seconds).toFixed(1)).join('')
    sample.seconds=sample.dts.length=0
  })
  return null
