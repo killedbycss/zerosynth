@@ -170,29 +170,32 @@ export function palmScroll(){
 // converging pair priority over a held pose.
 export function conductor(){
   const clap=palmInput()
-  let since=0,pose='',anchor,last=-Infinity,next=0,paired=false,cool=0
+  let since=0,pose='',anchor,last=-Infinity,next=0,paired=false,cool=0,pinched=-Infinity
   return (hands,now,aspect=4/3)=>{
     if(now-last>380||now<last){pose='';anchor=undefined;paired=false}
     last=now
     if(clap(hands,now,'clap',aspect)==='clap')return 'clap'
-    if(!hands.length){pose='';anchor=undefined;paired=false;return}
+    if(!hands.length){pose='';if(now-pinched>145)anchor=undefined;paired=false;return}
     if(hands.some(h=>h.length!==21||h.some(p=>!Number.isFinite(p.x+p.y))))return
     const p=hands.map(h=>describe(h,aspect)),a=p[0],h=hands[0]
-    if(p.length===2)cool=now+280
+    if(p.length===2){cool=now+280;anchor=undefined}
     if(p.length===1&&now<cool)return
     const gap=Math.hypot((h[4].x-h[8].x)*aspect,h[4].y-h[8].y)/a.span
-    const pinch=p.length===1&&!a.fist&&gap<(anchor===undefined?.34:.5)
+    if(now-pinched>295)anchor=undefined
+    const pinch=p.length===1&&(!a.fist||anchor!==undefined)&&gap<(anchor===undefined?.41:.57)
     if(pinch){
+      pinched=now
       pose='';paired=false
       const y=(h[4].y+h[8].y)*.5
       anchor??=y
       const dy=(anchor-y)/a.span
-      if(Math.abs(dy)>.42&&now>=next){
-        anchor=y;next=now+155
+      if(Math.abs(dy)>.29&&now>=next){
+        anchor=y;next=now+175
         return {kind:'select',step:Math.sign(dy)}
       }
       return
     }
+    if(anchor!==undefined&&now-pinched<125)return
     anchor=undefined
     const step=p.every(b=>b.open&&b.upright)?1:p.every(b=>b.fist)?-1:0
     const key=step?p.length+'/'+step:''

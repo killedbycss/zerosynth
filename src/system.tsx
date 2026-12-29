@@ -14,8 +14,9 @@ import { Group, TextureLoader } from 'three'
 import { Planet, planets, stages, SolarCycle, source } from './space/models'
 import type { Rotation } from './space/rotation'
 import {advanceOrbit,type initialSettings} from './orbit'
-import {orbitGeometry,orbitRadius,orbitDepth,diameters as sizes} from './orbit'
+import {orbitGeometry,orbitOffset,radii,orbitDepth,diameters as sizes} from './orbit'
 
+const tracePoints=Array.from({length:129},(_,k)=>[Math.cos(k*Math.PI/64),Math.sin(k*Math.PI/64)])
 const angles = [.6, 2.7, 4.12, 1.28, 5.34, 3.78, .45]
 
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
@@ -66,7 +67,7 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
   const center = -height*.04
   const available = Math.min(height*.344,rail-center-32,width*(width<height?.36:.24))
   const motion = useRef({
-    transforms:slots.map(()=>''),theta:[...angles], selected, phase, width, height, progress:1, spread:phase, initialPhase:phase, solarProgress:1,
+    hitX:new Float64Array(slots.length).fill(NaN),hitY:new Float64Array(slots.length).fill(NaN),theta:[...angles], selected, phase, width, height, progress:1, spread:orbitOffset(phase), initialPhase:orbitOffset(phase), solarProgress:1,
     collapse:0,previous:phase,elapsed:0,initialSize:stages[phase].size,origin:slots.map(()=>({x:0,y:0,z:0,r:1})), lastHit:-100,lastPath:-1,pathPhase:-1,
   })
 
@@ -107,7 +108,7 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
     }
     const delta = reduced.matches ? 4 : Math.min(dt,.12)
     m.solarProgress = Math.min(1,m.solarProgress+delta/phaseDuration)
-    m.spread = mix(m.initialPhase,phase,ease(m.solarProgress))
+    m.spread = mix(m.initialPhase,orbitOffset(phase),ease(m.solarProgress))
     spread.current=m.spread
     if(mode==='intro')m.progress=1
     const moving = m.progress<1
@@ -128,7 +129,9 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
       })
     }
     if(delivered.current.key!==events.delivery)delivered.current={key:events.delivery,age:events.delivery?0:Infinity,side:0}
+    const carrying=delivered.current.age<passDuration*handoff
     delivered.current.age+=Math.min(.16,dt)
+    if(carrying&&delivered.current.age>=passDuration*handoff)events.onArrival?.(events.delivery)
     const closing=events.gravity!==1&&mode==='play'
     m.collapse=Math.min(1,Math.max(0,m.collapse+delta*(closing?1/2.95:-1/2.98)))
     const c=m.collapse,age=1+3.9*c
@@ -164,7 +167,7 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
       const focus = selected===i
       const slotX = solar?0:(active.indexOf(i)-(active.length-1)/2)*spacing
       let x = slotX, y = rail, z = 0
-      let radius = solar||selected===sunIndex?0:miniSize*(i===5?.55:.78)
+      let radius = solar||selected===sunIndex?0:miniSize*.78
       if (selected<0) {
         if (solar) {
           y = 0
@@ -177,7 +180,7 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
           const expand=mode==='intro'?ramp(seconds,3.84+i*.147,5.8+i*.14):mode==='end'?1-ramp(seconds,1.25+i*.075,2.72+i*.09):1
           pulse[i].value=Math.sin(Math.PI*expand)**2
           const theta = m.theta[i]+(1-expand)*(mode==='end'?3.8:-2.5)
-          const distance = orbitRadius(i,m.spread)*expand
+          const distance = (radii[i]+m.spread)*expand
           const a = Math.cos(theta)*distance
           const b = Math.sin(theta)*distance
           // Incline the orbital plane toward the viewer. Keep the long
@@ -190,9 +193,9 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
           if (hovered===i && path.current && (m.lastPath!==i || m.solarProgress<1 || moving || m.pathPhase!==phase)) {
             m.lastPath=i;m.pathPhase=m.solarProgress===1?phase:-1
             let d=''
-            for(let k=0;k<=128;k++){
-              const u=Math.cos(k*Math.PI/64)*distance*major
-              const b=Math.sin(k*Math.PI/64)*distance
+            for(let k=0;k<tracePoints.length;k++){
+              const u=tracePoints[k][0]*distance*major
+              const b=tracePoints[k][1]*distance
               const v=b*minor
               const f=1/(1-b*orbitDepth)
               d+=(k?'L':'M')+(width/2+f*(width<height?v+u*tilt:u-v*tilt))+' '+(height/2+f*(width<height?u-v*tilt:v+u*tilt))
@@ -213,7 +216,7 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
         x = 0
         y = center
         radius = solar ? Math.min(width*.31,available*.62)
-          : i===5 ? Math.min(width*.215,available*.94) : Math.min(width*.406,available)
+          : Math.min(width*.406,available)
       }
       if(solar){
         const star=group.children[0]
@@ -237,8 +240,10 @@ function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,se
       if (updateHit && selected<0 && mode==='play' && group.visible && !(delivered.current.age<12.685&&events.delivery%10===i)) {
         const hx = left*perspective
         const hy = top*perspective
-        const transform='translate(-50%, -50%) translate('+hx.toFixed(2)+'px,'+hy.toFixed(2)+'px)'
-        if(m.transforms[i]!==transform){m.transforms[i]=transform;button.style.transform=transform}
+        if(m.hitX[i]!==hx||m.hitY[i]!==hy||delivered.current.age<13){
+          m.hitX[i]=hx;m.hitY[i]=hy
+          button.style.transform='translate(-50%, -50%) translate('+hx.toFixed(2)+'px,'+hy.toFixed(2)+'px)'
+        }
       }
     })
   },-2)
@@ -313,10 +318,10 @@ export function System({loaded,mode,events,railVisible,time,spread,projection,pa
   const [hovered,setHovered] = useState(-1)
   const selected = target==='system' ? -1 : target==='sun' ? sunIndex : index
   return <>
-    <Canvas frameloop="never" camera={{position:[0,0,1400],fov:2*Math.atan(.5/1.4)*180/Math.PI,near:1,far:30000}} dpr={scale*[1,.86,.72][level]}
-      gl={{antialias:true, alpha:true, powerPreference:'default'}}>
-      <Cadence quality={quality} events={events} active={mode!=='play'||selected>=0||hovered>=0} paused={paused}
-        selected={selected} phase={phase} moving={settings.some(s=>s.orbit>0&&s.present)} limited={limited}/>
+    <Canvas frameloop="never" camera={{position:[0,0,1400],fov:2*Math.atan(.5/1.4)*180/Math.PI,near:1,far:30000}} dpr={scale*(mode==='play'?[1,.86,.72][level]:[.76,.68,.74][quality])}
+      gl={{antialias:quality!==0, alpha:true, powerPreference:'default'}}>
+      <Cadence mode={mode} time={time} quality={quality} events={events} active={mode!=='play'||selected>=0||hovered>=0} paused={paused}
+        selected={selected} phase={phase} moving={settings.some(s=>(s.orbit>0||s.spin>0)&&s.present)} limited={limited}/>
       <FrameStats limited={limited} events={events} quality={quality} change={change} playing={mode==='play'}/>
       {mode==='intro'&&<Suspense fallback={null}><FirstFrame loaded={loaded}/></Suspense>}
 

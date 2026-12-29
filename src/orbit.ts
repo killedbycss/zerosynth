@@ -41,7 +41,7 @@ export class OrbitClock {
 }
 
 // Undo perspective and tilt to identify an orbit even when its planet is far away.
-export function orbitAt(x:number,y:number,width:number,height:number,phase:number,present:boolean[]){
+export function orbitAt(x:number,y:number,width:number,height:number,phase:number,present:boolean[],offset=orbitOffset(phase)){
   const {major,minor,tilt}=orbitGeometry(width,height)
   const u=width<height?y:x,v=width<height?x:y
   const a=(u+v*tilt)/(major*(1+tilt*tilt))
@@ -50,21 +50,24 @@ export function orbitAt(x:number,y:number,width:number,height:number,phase:numbe
   const radius=Math.hypot(a,b)/(1+b*depth)
   let closest=-1,limit=9/minor
   present.forEach((on,i)=>{
-    const error=Math.abs(radius-orbitRadius(i,phase))
+    const error=Math.abs(radius-(radii[i]+offset))
     if(on&&error<limit){closest=i;limit=error}
   })
   return closest
 }
-// Normalized to the short side. Reserve extra room for Jupiter and the rings.
+// Normalized to the short side. Preserve the spacing between adjacent paths.
 export const orbitDepth=.04
 export const diameters=[1.8,2.5,2.9,2.3,5.1,2.5,3.4]
-const radii=[.11,.142,.178,.212,.264,.338,.398]
-export function orbitRadius(i:number,phase:number){
-  return radii[i]+phase*.0008
+export const radii=[.11,.142,.178,.212,.264,.338,.398]
+const offsets=[.008,.007,.003,.006,.013,.009,0]
+export function orbitRadius(i:number,phase:number){return radii[i]+orbitOffset(phase)}
+export function orbitOffset(phase:number){
+  const index=Math.max(0,Math.min(6,phase)),a=Math.floor(index)
+  return offsets[a]+(offsets[Math.min(6,a+1)]-offsets[a])*(index-a)
 }
 
-// Silent transport. A turn lasts 16 beats, as in the audio sequencer.
-const phaseRates=[.65,.85,1,1.15,1.3,.8,.5]
+// Visual transport. A turn lasts 16 beats, as in the audio sequencer.
+export const phaseRates=[.65,.85,1,1.15,1.3,.8,.5]
 export const initialSettings=()=>diameters.map(()=>({present:true,orbit:0,spin:0}))
 export function advanceOrbit(theta:number,dt:number,speed:number,phase:number,gravity:number){
   const turns=Math.min(.12,dt)*speed*phaseRates[phase]*gravity/10

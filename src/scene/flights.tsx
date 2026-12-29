@@ -59,7 +59,7 @@ function obstructed(route:Route,t:number,groups:Props['groups']['current'],index
    if(!g?.visible)continue
    const f=1/(u*(1-g.position.z/(1.4*h)))
    const b={x:g.position.x*f,y:g.position.y*f}
-   const r=g.scale.x*f*(i===5?2.17:i===7?1.08:1)
+   const r=g.scale.x*f*(i===7?1.08:1)
    if(Math.hypot(p.x-b.x,p.y-b.y)<r+.064)return true
    if((t<2.2||t>7.7)&&Math.hypot(gate.x-b.x,gate.y-b.y)<r+.079)return true
    if(t>=6.84&&t<7.18&&(i!==index||miss)&&distance(p,end,b)<r+.004)return true
@@ -91,7 +91,7 @@ export function Flights({buttons,groups,orbit,age,events,settings,phase,overview
      for(const [i,g] of groups.current.entries()){
        if(!g?.visible||(g===cargo&&d.age<13.3))continue
        const m=1/(u*(1-g.position.z/eye))
-       obstacles.push({x:g.position.x*m,y:g.position.y*m,r:g.scale.x*m*(i===5?2.17:i===7?1.12:1)})
+       obstacles.push({x:g.position.x*m,y:g.position.y*m,r:g.scale.x*m*(i===7?1.12:1)})
      }
      const load=cargo&&d.age<12.685?cargo.scale.x/u:0
      const goal={x:p.x/k,y:p.y/k}

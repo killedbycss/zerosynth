@@ -18,14 +18,14 @@ const descriptions=[
 ]
 const details=[
  ['Спонтанных событий не будет.','В режиме «Хард» меняйте скорость орбиты, чтобы уклониться от разрушителя.'],
- ['Планеты начнут движение сами. По умолчанию цикл бесконечный.','Подсказки помогут запустить первую планету.','Вы сами запускаете планеты и меняете стадии Солнца.','Управляйте планетами и следите за появлением аномалий.'],
+ ['Планеты начнут движение сами.','Подсказки помогут запустить первую планету.','Вы сами запускаете планеты и меняете стадии Солнца.','Управляйте планетами и следите за появлением аномалий.'],
  [],
  ['Кнопки появятся при наведении на нижний правый угол.','Стадии Солнца, параметры планет и три артефакта.'],
  ['До 30 кадров в секунду. Снижает разрешение, детализацию газа и нагрузку от камеры.','Разрешение сцены подстраивается под нагрузку. Детализация моделей сохраняется.','До 60 кадров в секунду. Повышенная детализация туманности и плотность пикселей.'],
  ['Мягкий свет на белом фоне.','Контрастное освещение на тёмном фоне.'],
  ['Вы сами переключаете стадии стрелками.','Стадия меняется каждые 45 секунд. После белого карлика наступит финал.','После белого карлика начинается новый цикл.']
 ]
-export const defaults=[1,1,0,1,1,0,1]
+export const defaults=[1,1,0,1,1,0,0]
 function Caption({text}:{text:string}){
  const [shown,setShown]=useState(text)
  useEffect(()=>{
@@ -103,13 +103,13 @@ export function Setup({options,update,worlds,change,start,show,ready}:{ready:boo
      if(w.length)change(w)
    }
    const next=[...options];next[categoryIndex]=i
-   if(categoryIndex===1)next[6]=[2,1,0,1][i]
+
    update(next)
  }
  if(compact)return <div className={'setup compact '+(ready?'ready':'')}>
    <p className="welcome"><Caption text={ready?'Создайте свою солнечную систему.':'Загружаем персонажа и готовим свет…'}/></p>
    {ready&&<div className="mobile-launch">
-     <button className="launch" onClick={start}>Нулевой синтезатор<small>Нажмите, чтобы начать</small></button>
+     <button className="launch" onClick={start}>Нулевой синтезатор<small>Нажмите на название, чтобы начать</small></button>
      <button className="configure" onClick={()=>{show(false);sheet.current?.showModal()}}>Настроить</button>
    </div>}
    <dialog onClose={()=>show(true)} ref={sheet} className="mobile-options" aria-label="Настройки синтезатора">

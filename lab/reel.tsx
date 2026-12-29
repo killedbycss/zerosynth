@@ -18,8 +18,8 @@ import {diameters,orbitRadius} from '../src/orbit'
 import {drawMenu,fonts} from './ui-reel'
 
 const jobs={
- destruction:[1760,1320,186,40],hole:[1760,1320,114,50],birth:[2688,1344,140,50],orbits:[3456,1728,150,40],
- light:[3840,2880,110,40],dark:[3840,2880,110,40],setup:[4608,2304,125,40]
+ destruction:[1760,1320,186,40],hole:[1760,1320,114,50],birth:[2688,1344,140,50],orbits:[3456,1728,175,40],
+ wide:[3840,1920,220,20],light:[2560,1920,110,40],dark:[2560,1920,110,40],setup:[4608,2304,125,40]
 }
 const query=new URLSearchParams(location.search)
 const name=query.get('scene')||'destruction',job=jobs[name]
@@ -35,14 +35,45 @@ const route={goal:{x:-.195,y:-.034},angle:Math.PI+.18,length:.392}
 let frame=0,busy=false
 // Menus are monochrome. A stable shared ramp avoids palette flicker in
 // fine type and skips colour clustering on the largest frames.
-const ui=['dark','light','setup'].includes(name)
+const ui=['wide','dark','light','setup'].includes(name)
 const grey=Array.from({length:256},(_,n)=>[n,n,n])
+// Keep unchanged pixels in the previous frame. GIF descriptor offsets
+// place the cropped update in the full logical screen.
+const prior=name==='wide'?new Uint8Array(W*H):null
+function writeDelta(pixels:Uint8Array){
+ let left=W,top=H,right=-1,bottom=-1
+ for(let y=0,i=0;y<H;y++)for(let x=0;x<W;x++,i++){
+   const v=pixels[i]===127?126:pixels[i]
+   if(frame&&v===prior![i]){pixels[i]=127;continue}
+   prior![i]=pixels[i]=v
+   if(x<left)left=x
+   if(x>right)right=x
+   if(y<top)top=y
+   bottom=y
+ }
+ if(right<0)left=right=top=bottom=0
+ const width=right-left+1,height=bottom-top+1
+ const crop=new Uint8Array(width*height)
+ for(let y=0;y<height;y++){
+   const start=(y+top)*W+left
+   crop.set(pixels.subarray(start,start+width),y*width)
+ }
+ const pos=film.bytesView().length
+ film.writeFrame(crop,width,height,{palette:frame?null:grey,delay,dispose:1,transparent:!!frame,transparentIndex:127})
+ if(frame){
+   const out=film.bytesView(),offset=pos+8
+   if(out[offset]!==0x2c)throw Error('Missing image descriptor')
+   out[offset+1]=left;out[offset+2]=left>>8
+   out[offset+3]=top;out[offset+4]=top>>8
+ }
+}
 function save(next:()=>void){
  const data=ctx.getImageData(0,0,W,H).data
  const palette=ui?grey:quantize(data,256,{format:'rgb565'})
  const indices=ui?new Uint8Array(W*H):applyPalette(data,palette,'rgb565')
  if(ui)for(let i=0;i<indices.length;i++)indices[i]=data[4*i+1]
- film.writeFrame(indices,W,H,{palette,delay:frame===N-1&&name!=='orbits'?420:delay})
+ if(prior)writeDelta(indices)
+ else film.writeFrame(indices,W,H,{palette,delay:frame===N-1&&name!=='orbits'?420:delay})
  label.textContent=name+' · '+W+' × '+H+' · '+(++frame)+' / '+N+' · '+(film.bytesView().length/1e6).toFixed(2)+' MB'
  if(frame<N){setTimeout(()=>{busy=false;next()},55);return}
  film.finish()
@@ -104,6 +135,25 @@ function Solar(){
  <group ref={group}><mesh renderOrder={-1}><planeGeometry args={[5.1,5.1]}/><shaderMaterial transparent depthWrite={false} vertexShader={vertex} fragmentShader={gas} onUpdate={m=>m.uniforms=u}/></mesh></group>
  <group ref={lens}><Singularity collapse={fx.collapse}/></group></group>
 }
+// Project the very same tilted ellipses as the planet centres, behind the
+// opaque bodies. Each pulse has zero slope at both ends of its one-second slot.
+function orbitLight(){
+ const phase=frame/N*planets.length,i=Math.floor(phase)
+ const strength=Math.sin(Math.PI*(phase-i))**2
+ const r=orbitRadius(i,0)*H
+ ctx.fillStyle='white'
+ ctx.fillRect(0,0,W,H)
+ ctx.beginPath()
+ for(let j=0;j<=512;j++){
+   const a=j*Math.PI/256,x=Math.cos(a)*r*1.93,y=Math.sin(a)*r*.93
+   const f=1/(1-.06*y/(H*1.4))
+   ctx.lineTo(W/2+f*(x-.065*y),H/2+f*(y+.065*x))
+ }
+ ctx.closePath()
+ ctx.strokeStyle='rgba(38,47,61,'+strength*.58+')'
+ ctx.lineWidth=H/710
+ ctx.stroke()
+}
 function System(){
  useLoader(T.TextureLoader,source(132))
  const born=name==='birth',worlds=useRef<T.Group>(null),star=useRef<T.Group>(null)
@@ -134,14 +184,27 @@ function Render(){
    busy=true
    gl.setClearColor(0xffffff,1)
    actor.current!.visible=false;world.current!.visible=true
-   if(name==='birth'&&time.current<6.41){}else if(name==='birth'){const zoom=camera.zoom;camera.zoom=1;camera.updateProjectionMatrix();gl.render(scene,camera);camera.zoom=zoom}else gl.render(scene,camera)
+   if(name==='orbits'){
+     orbitLight()
+     gl.setClearColor(0,0)
+     // Keep surface motion periodic even when encoding takes longer than playback.
+     const age=2+Math.sin(frame/N*2*Math.PI)
+     world.current!.traverse(node=>{
+       if(!(node instanceof T.Mesh))return
+       const u=node.material.uniforms
+       if(u?.time)u.time.value=age
+       if(node.geometry.type==='SphereGeometry'&&u?.phase)node.parent!.rotation.y=age*.107
+     })
+   }
+   if(name!=='birth')gl.render(scene,camera)
+   else if(time.current>=6.41){camera.zoom=1;camera.updateProjectionMatrix();gl.render(scene,camera)}
    if(name==='birth'&&time.current<6.41){
      ctx.fillStyle='white';ctx.fillRect(0,0,W,H)
      actor.current!.visible=true;world.current!.visible=false
      gl.setClearColor(0xffffff,0)
      ortho.position.z=12;ortho.zoom=camera.zoom;ortho.updateProjectionMatrix()
      gl.render(scene,ortho)
-     ctx.globalAlpha=1-ramp(time.current,4.84,6.41)
+     ctx.globalAlpha=ramp(time.current,0,.36)*(1-ramp(time.current,4.84,6.41))
      ctx.drawImage(gl.domElement,0,0,W,H);ctx.globalAlpha=1
      if(time.current>1.08){
        actor.current!.visible=false;world.current!.visible=true

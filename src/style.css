@@ -34,9 +34,9 @@ button:focus-visible{outline:1px solid #999;outline-offset:3px}
 .launch small{display:block;font:500 .95rem Inter;letter-spacing:-.04em;text-transform:none}
  .cinema,.film{position:absolute;inset:0;pointer-events:none}
 .cinema{opacity:1;transition:opacity .72s,translate .85s cubic-bezier(.22,.74,.18,1)}
-.cinema.hide,.cinema.play-shot{opacity:0;translate:0 1.8vh}
+.cinema.hide,.cinema.play-shot{opacity:0;translate:0 0}
 .cinema.play-shot{visibility:hidden}
-.cinema.setup-shot.show{animation:materialize 1.35s both}
+.stage[data-ready=true] .cinema.setup-shot.show{opacity:1}
 .stage[data-ready=false] .cinema.setup-shot{animation-play-state:paused;opacity:0}
 .cinema.end-shot{transition:none;translate:0 0}
 @keyframes materialize{from{opacity:0;}to{opacity:1;}}
@@ -131,16 +131,10 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
 .explain{animation:appear .46s .38s backwards}
 .artifact-icons{position:absolute;inset:0;pointer-events:none;z-index:1}
 .artifact-icons *,.cinema *{pointer-events:none!important}
-.extras .sq[aria-pressed=true]{background:#b87b36}
-.panel{width:calc(var(--size) + 11em + 42px);transition:width .38s cubic-bezier(.22,.76,.25,1);overflow-x:hidden}
-.panel[data-wide=true]{width:calc(var(--size) + 21em + 42px)}
+.extras .sq[aria-pressed=true]{background:#080808}
 .panel-list{display:grid;gap:10px;min-width:0}
 .panel-list>*{animation:appear .34s backwards;min-width:0}
-.panel-list>:nth-child(2){animation-delay:.035s}
-.panel-list>:nth-child(3){animation-delay:.07s}
-.panel-list>:nth-child(n+4){animation-delay:.11s}
 .panel-list button{transition:color .25s}
-.panel-list button:hover{color:#645445}
 .setting-row{position:relative}
 .setting-toggle{width:100%;text-align:right}
 .setting-toggle span{display:grid;line-height:1.15;gap:.19em}
@@ -236,10 +230,6 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
  .black .plus{transition:rotate .54s cubic-bezier(.2,.84,.16,1)}
  .panel{animation:unfold-panel .48s cubic-bezier(.2,.84,.16,1) both;transform-origin:bottom right}
  .panel-list>*{animation-name:rise-item;animation-duration:.52s;animation-timing-function:cubic-bezier(.19,1,.22,1)}
- .panel-list>:nth-child(5){animation-delay:.14s}
- .panel-list>:nth-child(6){animation-delay:.17s}
- .panel-list>:nth-child(7){animation-delay:.2s}
- .panel-list>:nth-child(8){animation-delay:.23s}
  .stage .name h2,.phase button:nth-child(2){animation:rise-item .54s cubic-bezier(.19,1,.22,1) both}
  .arrow{transition:translate .34s cubic-bezier(.2,.84,.16,1)}
  button:hover>.arrow{translate:3px 0}
@@ -260,9 +250,9 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
 :root{--safe-top:max(14px,env(safe-area-inset-top));--safe-bottom:max(14px,env(safe-area-inset-bottom))}
 .stage{height:100dvh}
 .compact .welcome{top:calc(var(--safe-top) + 5dvh);left:50%;width:min(84%,330px);font-size:16px;text-wrap:balance}
-.mobile-launch{position:absolute;inset:auto 0 var(--safe-bottom);display:grid;justify-items:center;gap:1vh;animation:rise-item .65s both}
+.mobile-launch{position:absolute;inset:auto 0 var(--safe-bottom);display:grid;justify-items:center;gap:clamp(24px,4.5dvh,48px);animation:rise-item .65s both}
 .mobile-launch .launch{position:static;transform:none;font-size:clamp(30px,8vw,48px);animation:none;line-height:1.12}
-.mobile-launch small{margin-top:5px;font-size:13px}
+.mobile-launch small{margin-top:5px;font-size:clamp(11px,3.4vw,13px);white-space:normal;text-wrap:balance}
 .configure,.mobile-options header button{background:#151515;color:white;padding:0 23px;border-radius:40px;font:500 14px Inter;min-height:44px}
 .mobile-options{border:0;border-radius:26px 26px 0 0;margin:auto auto 0;width:min(100%,550px);max-width:none;max-height:88dvh;padding:0 20px var(--safe-bottom);overscroll-behavior:contain;color:#161616}
 .mobile-options[open]{animation:rise-item .32s both}
@@ -277,7 +267,7 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
 @media(pointer:coarse),(max-width:760px){
  :root{--size:44px;--hit:38px}
  button{touch-action:manipulation}
- .ui0 .dock,.ui0 .back,.ui0 .strip{opacity:1}
+ .ui0 .back,.ui0 .strip{opacity:1}
  .stage .params input{min-height:25px}
  .phase button{min-height:44px}
  .stage .dock{bottom:var(--safe-bottom);right:max(12px,env(safe-area-inset-right))}
@@ -306,7 +296,7 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
 }
 @media(max-height:500px) and (orientation:landscape){
  .compact .welcome{top:50%;left:17%;width:23%;font-size:14px}
- .mobile-launch{inset:50% max(3%,env(safe-area-inset-right)) auto auto;width:27%;transform:translateY(-50%);gap:16px}
+ .mobile-launch{inset:50% max(3%,env(safe-area-inset-right)) auto auto;width:27%;transform:translateY(-50%);gap:clamp(22px,6dvh,32px)}
  .mobile-launch .launch{white-space:normal;font-size:26px}
  .mobile-options{border-radius:20px;margin:auto}
  .stage .extras{left:max(12px,env(safe-area-inset-left));bottom:var(--safe-bottom)}
@@ -322,22 +312,22 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
 .stage .phase.switch-pocket{pointer-events:auto;inset:auto auto var(--edge) 50%;transform:translateX(-50%);width:246px;display:grid;gap:0;clip-path:none;border-radius:calc(var(--size)*.23);touch-action:pan-y}
 .stage .phase.switch-pocket button{opacity:1;color:white;height:100%;animation:none;min-height:0;padding:0}
 .stage .phase.switch-pocket .arrow{width:22px}
-.panel-list>:nth-child(4),.panel-list>:nth-child(5){margin-top:15px}
-.panel-list>:first-child{font-weight:650}
-.panel-list>:nth-child(3){color:#646464}
-.panel{overflow-y:auto}
+ .panel{--size:44px;background:#fff;overflow-x:hidden;overflow-y:auto;font:500 15px/1.2 Inter,sans-serif}
+.panel-list{grid-template-columns:minmax(0,1fr)}
+.panel-actions{display:grid;gap:2px;margin-bottom:15px;border-radius:12px;overflow:hidden}
+.panel-actions button{width:100%;min-height:var(--size);padding-left:14px;justify-content:space-between;background:#f3f3f4;color:#111;border-radius:3px;transition:background-color .24s,color .24s}
+.panel-actions button[data-action=play]{font-weight:650}
+.panel-actions button[data-action=end]{color:#666}
+.panel-actions button i,.panel-actions button:hover i{clip-path:none;background:none;color:inherit}
+.panel-actions button:is(:hover,:focus-visible){background:#101010;color:white}
+.panel-list>*{animation-delay:var(--delay,0s)}
+.panel-actions+.panel-actions{--delay:.04s}
+.panel-list .setting-row{--delay:.08s}
+.panel .setting-toggle em{font-size:12px}
+
 @media(max-width:760px),(max-aspect-ratio:1/1){
  .stage .phase.switch-pocket{left:12px;bottom:var(--safe-bottom);transform:none;width:min(232px,100vw - 130px);grid-template-columns:36px 1fr 36px}
  .phase strong{font-size:12px}
- .stage .panel{right:calc(12px - var(--edge));width:calc(100vw - 24px);max-width:410px;padding:16px}
- .panel-list{grid-template-columns:1fr 1fr;gap:8px}
- .panel-list>button{grid-column:1/-1;justify-content:space-between}
- .panel-list .setting-row{margin:0;height:56px}
- .panel-list>:nth-child(4){margin:10px 0 14px}
- .panel .setting-toggle{justify-content:center;text-align:center;border-radius:14px;background:#f4f4f4;font-size:13px}
- .setting-toggle i{display:none}
- .panel .switch-pocket{grid-template-columns:27px 1fr 27px}
- .panel .switch-pocket strong{font-size:11px;overflow-wrap:anywhere}
  .stage .strip{gap:0}
 }
 @media(prefers-reduced-motion:no-preference){
@@ -372,3 +362,14 @@ input[type=range]{width:85%;height:2px;accent-color:#222;cursor:pointer;margin:1
  .stage:has(.hint) .gesture-guide{display:none}
  .stage .hint{max-width:calc(100vw - 28px)}
 }
+
+.stage:has(.hint,.panel) .gesture-guide{display:none}
+.eclipse-button{position:relative;isolation:isolate}
+.eclipse-button i{position:absolute;inset:50% auto auto 50%;width:62px;height:62px;translate:-50% -50%;border-radius:50%;box-shadow:0 0 12px #fff4,inset 1px 0 3px #fff9;z-index:-1;animation:eclipse-turn 7s linear infinite}
+.eclipse-button i:before{content:"";position:absolute;top:50%;left:-2px;width:4px;height:4px;border-radius:50%;background:white;box-shadow:0 0 7px 2px #fff9}
+.phase:has(.eclipse-button){overflow:hidden;background:#050505}
+@keyframes eclipse-turn{to{transform:rotate(360deg)}}
+.panel-actions button[data-action=record] svg{color:#bd4236}
+.panel-actions button[data-action=record]:hover svg{color:#ffaca1}
+.panel-actions p[role=alert]{padding:8px;font-size:12px}
+@media(max-height:730px){.panel-actions{margin-bottom:4px}.panel-list{gap:4px}}

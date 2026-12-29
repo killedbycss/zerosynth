@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta charset="utf-8"><title>ZeroSynth · проверка кадров</title></head><body style="width:1020px;margin:0;font:13px system-ui"><script type="module">
+for(const name of location.search.slice(1).split(',')){
+ const data=await (await fetch('/previews/'+name+'.gif',{cache:'no-store'})).arrayBuffer()
+ const decoder=new ImageDecoder({type:'image/gif',data})
+ await decoder.tracks.ready
+ const count=decoder.tracks.selectedTrack.frameCount
+ const row=document.createElement('div')
+ row.innerText=name+' · '+count+' · '+data.byteLength
+ document.body.append(row)
+ for(const i of name==="orbits"?[0,...Array.from({length:7},(_,k)=>(k+.5)/7),.999]:[0,.16,.42,.55,.75,.98]){
+ const {image}=await decoder.decode({frameIndex:Math.floor(i*count)})
+ const c=document.createElement('canvas')
+ c.width=340;c.height=340*image.displayHeight/image.displayWidth
+ document.body.append(c)
+ c.getContext('2d').drawImage(image,0,0,c.width,c.height)
+ image.close()
+ }
+ decoder.close()
+}
+</script></body></html>

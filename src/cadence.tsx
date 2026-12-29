@@ -4,8 +4,8 @@ import type {Manifest} from './artifacts'
 
 // Drive the root directly so a frame never waits for a second animation callback.
 // A quiet scene only needs to update the slow drift of the photosphere.
-export function Cadence({quality,moving,events,active,paused,phase,selected,limited}:{
- quality:number,moving:boolean,events:Manifest,active:boolean,paused:boolean,
+export function Cadence({mode,time,quality,moving,events,active,paused,phase,selected,limited}:{
+ mode:string,time:React.RefObject<number>,quality:number,moving:boolean,events:Manifest,active:boolean,paused:boolean,
  phase:number,selected:number,limited:React.RefObject<boolean>
 }){
  const advance=useThree(s=>s.advance)
@@ -18,6 +18,10 @@ export function Cadence({quality,moving,events,active,paused,phase,selected,limi
    if(paused)return
    let id=0,next=0,last=performance.now()
    const tick=(now:number)=>{
+     if(mode==='end'&&time.current>3.75&&last>0){
+       advance(seconds.current+.016,false)
+       return
+     }
      id=requestAnimationFrame(tick)
      if(document.hidden||now+.8<next)return
      const busy=active||moving||events.attack>=0||now<until.current
@@ -30,6 +34,6 @@ export function Cadence({quality,moving,events,active,paused,phase,selected,limi
    }
    id=requestAnimationFrame(tick)
    return ()=>cancelAnimationFrame(id)
- },[quality,moving,events.attack,active,paused,limited,advance])
+ },[time,mode,quality,moving,events.attack,active,paused,limited,advance])
  return null
 }

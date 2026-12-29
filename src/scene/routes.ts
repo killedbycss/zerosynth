@@ -15,7 +15,7 @@ function projected(i:number,a:number,phase:number,w:number,h:number):Body{
  const d=orbitRadius(i,phase),b=d*Math.sin(a)
  const x=Math.cos(a)*d*major/u,y=b*minor/u,z=b*Math.min(orbitDepth,Math.sqrt(major**2-minor**2)/(1.4*h))
  return {x:(w<h?y+x*tilt:x-y*tilt)/(1-z),y:-(w<h?x-y*tilt:y+x*tilt)/(1-z),z,
-   r:Math.max(6/u,diameters[i]/200)*(i===5?2.17:1)/(1-z)}
+   r:Math.max(6/u,diameters[i]/200)/(1-z)}
 }
 export function distance(a:Point,b:Point,p:Point){
  const dx=b.x-a.x,dy=b.y-a.y

@@ -63,3 +63,11 @@ test('clap wins over phase change',()=>{
  run([hand(.2),hand(.8)],10)
  assert.equal(run([hand(.4),hand(.6)],110),'clap')
 })
+test('pinch survives a missed frame and ignores jitter',()=>{
+ const run=conductor()
+ const pinch=y=>{const p=hand(.5,y);p[4]=p[8];return [p]}
+ run(pinch(.6),0)
+ assert.equal(run(pinch(.59),50),undefined)
+ run([],100)
+ assert.deepEqual(run(pinch(.52),160),{kind:'select',step:1})
+})

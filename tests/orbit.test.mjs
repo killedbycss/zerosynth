@@ -51,3 +51,11 @@ test('portrait orbit taps track the projected world, including near-square table
    }
  }
 })
+test('giant expands all orbits and white dwarf contracts them',()=>{
+ for(let i=0;i<7;i++){
+   assert.ok(orbitRadius(i,4)>orbitRadius(i,3))
+   assert.ok(orbitRadius(i,3)>orbitRadius(i,2))
+   assert.ok(orbitRadius(i,6)<orbitRadius(i,2))
+   assert.ok(Math.abs(orbitRadius(i,3.5)-(orbitRadius(i,3)+orbitRadius(i,4))/2)<1e-9)
+ }
+})

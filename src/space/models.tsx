@@ -3,7 +3,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useLoader } from '@react-three/fiber'
 import { DoubleSide, Euler, Group, RepeatWrapping, TextureLoader, Vector2, Vector3 } from 'three'
 import type { Rotation } from './rotation'
-import { vertex, planetFragment, ringFragment } from './surface'
+import { vertex, planetFragment } from './surface'
 import { Cloud, volume } from './effects'
 import type {Transfer} from './eclipse'
 import {phaseDuration,ramp} from '../motion'
@@ -19,7 +19,7 @@ export const planets = [
   {name:'Гея', map:"./space/maps/15.png", relief:1.32, air:0x7dc7ff, tilt:.27},
   {name:'Гефест', map:"./space/maps/11.png", relief:.85, air:0xf58342, tilt:-.16},
   {name:'Гипатия', map:"./space/maps/17.png", relief:.48, air:0xe6b1d3, tilt:.09},
-  {name:'Кронос', map:"./space/maps/12.png", relief:.84, air:0xf8c59d, tilt:.39},
+  {name:'Кронос', map:"./space/maps/kronos.png", relief:.84, air:0xf8c59d, tilt:.39},
   {name:'Эфир', map:"./space/maps/14.png", relief:1.38, air:0x96edff, tilt:-.66},
 ]
 export const stages = [
@@ -99,11 +99,6 @@ export function Planet({index,detail,rotation,speed,moving,night,beam}:ModelProp
         <shaderMaterial onUpdate={material => { material.uniforms = uniforms }} vertexShader={vertex} fragmentShader={planetFragment}/>
       </mesh>
     </group>
-    {index===5 && <mesh rotation-x={-Math.PI/2}>
-      <ringGeometry args={[1.24,2.17,240]}/>
-      <shaderMaterial side={DoubleSide} forceSinglePass transparent depthWrite={false} onUpdate={material => { material.uniforms = uniforms }}
-        vertexShader={vertex} fragmentShader={ringFragment}/>
-    </mesh>}
   </group>
 }
 

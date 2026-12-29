@@ -5,7 +5,7 @@ import {metalFragment,metalVertex,models} from './metal'
 import {volume} from './space/effects'
 import {Singularity} from './space/eclipse'
 
-export type Manifest={dark?:boolean;blocked:React.RefObject<boolean>;attack:number;countdown:React.RefObject<number>;safe:boolean;delivery:number;gravity:number;impact:number}
+export type Manifest={onArrival?:(id:number)=>void;dark?:boolean;blocked:React.RefObject<boolean>;attack:number;countdown:React.RefObject<number>;safe:boolean;delivery:number;gravity:number;impact:number}
 
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
 const finishes={ship:'CRUISER',leg:'LEG',head:'HEAD',jaw:'HEAD',shell:'SHELL'}

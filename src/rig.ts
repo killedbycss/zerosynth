@@ -1,5 +1,5 @@
 import {Object3D,Vector3 as V,Quaternion as Q,Matrix4} from 'three'
-import {fingerGrip,ramp} from './motion'
+import {duration,fingerGrip,ramp} from './motion'
 
 // Time, wrist position, elevation, depth, palm roll, curl, spread.
 // Mirroring only the horizontal axis lets the wrists lead at different times.
@@ -19,9 +19,9 @@ const applause=[
  [2.77,1.18,-.28,1.86,1.64,.35,.42,.035,.3],
  [3.16,1.32,-.31,1.94,1.62,.3,.41,.04,.3],
  [3.59,.155,-.38,2.12,1.57,.15,.35,.025,.09],
- [3.78,.18,-.38,2.12,1.57,.15,.35,.025,.09],
- [4.28,.51,-.36,2.02,1.53,.21,.38,.05,.19],
- [5.55,1.54,.09,1.77,1.42,.39,.35,.07,.46],
+ [3.89,.16,-.38,2.12,1.57,.15,.35,.025,.09],
+ [4.52,.48,-.36,2.02,1.53,.21,.38,.05,.19],
+ [5.92,1.54,.09,1.77,1.42,.39,.35,.07,.46],
  [7.2,...resting]
 ]
 const synthesis=[
@@ -110,17 +110,19 @@ export function makeArm(body:Object3D,sign:number){
    const beat=Math.max(0,t-(!clap&&sign===1?.075:0))
    pose(clap?applause:forming?synthesis:opening,beat,sample)
    const [x,y,z,elevation,depth,roll,curl,fan]=sample
+   const idleBeat=duration.setup-(sign===1?.075:0)
+   const restTime=forming?beat+idleBeat*(1-ramp(t,0,1.5)):clap?beat+(idleBeat-beat)*ramp(t,5.5,7.4):beat
    const breath=Math.sin(1.62*now+sign*.38)
    if(!closing){
      applyWorld(shoulder,q.setFromAxisAngle(axis.set(0,0,1),sign*(.038*(y-.75)+.013*breath)))
-     goal.set(sign*(x+.024*breath),y+.042*breath,z+.04*Math.cos(beat*3+sign))
+     goal.set(sign*(x+.024*breath),y+.042*breath,z+.04*Math.cos(restTime*3+sign))
      start.setFromMatrixPosition(arm.matrixWorld)
      axis.subVectors(goal,start)
      const d=Math.max(Math.abs(a-b)+.025,Math.min(axis.length(),a+b-.04))
      axis.normalize()
      goal.copy(start).addScaledVector(axis,d)
      const run=(a*a-b*b+d*d)/(2*d)
-     pole.set(sign*(1.05+.22*Math.sin(beat)), -1,-.42)
+     pole.set(sign*(1.05+.22*Math.sin(restTime)), -1,-.42)
      pole.addScaledVector(axis,-pole.dot(axis)).normalize()
      upper.copy(axis).multiplyScalar(run).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-run*run)))
      aim(arm,elbow,upper)
@@ -134,7 +136,7 @@ export function makeArm(body:Object3D,sign:number){
      thumbSide.copy(radial).applyQuaternion(rotation(forearm,neutral)).projectOnPlane(shaft).normalize()
      wanted.set(-sign*.16,1,.32+.2*roll).projectOnPlane(shaft).normalize()
      const twist=Math.atan2(shaft.dot(bend.crossVectors(thumbSide,wanted)),thumbSide.dot(wanted))
-     const rollLimit=1.25*Math.tanh(twist/1.25)
+     const rollLimit=1.25*Math.tanh(twist/1.25)*(1-ramp(Math.abs(twist),2.4,Math.PI))
      applyWorld(elbow,q.setFromAxisAngle(shaft,rollLimit*.56))
      applyWorld(forearm,q.setFromAxisAngle(shaft,rollLimit*.44))
      // Wrist flexion and deviation are bounded relative to the new forearm.
@@ -157,20 +159,32 @@ export function makeArm(body:Object3D,sign:number){
      }
    }
    wrist.updateWorldMatrix(false,true)
-   if(forming)for(let i=0;i<4;i++){
+   if(forming)updateTips()
+ }
+ function updateTips(){
+   for(let i=0;i<4;i++){
      const chain=digits[i+1]
      tips[i].setFromMatrixPosition(chain[2].node.matrixWorld).lerp(delta.setFromMatrixPosition(chain[1].node.matrixWorld),-.72)
    }
  }
- const joints=[...rest,...digits.flat()].map(({node})=>({node,from:new Q()}))
- function returnHome(t:number,now:number,progress:number,grasp:boolean){
-   if(grasp)act(t,now,false,true)
-   else for(const finger of digits)for(const bone of finger)bone.node.quaternion.copy(bone.rest)
-   for(const j of joints)j.from.copy(j.node.quaternion)
+ // Capture local joint rotations, independent of the camera and body turn.
+ const joints=[...rest,...digits.flat()].map(({node})=>({node,home:new Q(),opening:new Q()}))
+ function rememberOpening(){
+   for(const j of joints)j.opening.copy(j.node.quaternion)
+ }
+ function blendOpening(progress:number){
+   for(const j of joints)j.node.quaternion.slerp(j.opening,1-progress)
+   wrist.updateWorldMatrix(true,true)
+   updateTips()
+ }
+ function rememberHome(now:number){
    reset()
    body.updateMatrixWorld(true)
-   act(3.7,now,false,false)
-   for(const j of joints)j.node.quaternion.slerp(j.from,1-progress)
+   act(duration.setup,now,false,false)
+   for(const j of joints)j.home.copy(j.node.quaternion)
  }
- return {act,reset,tips,orientation,wristPos,returnHome}
+ function returnHome(progress:number){
+   for(const j of joints)j.node.quaternion.slerp(j.home,progress)
+ }
+ return {act,reset,tips,orientation,wristPos,rememberHome,returnHome,rememberOpening,blendOpening}
 }

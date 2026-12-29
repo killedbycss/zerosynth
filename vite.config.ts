@@ -10,7 +10,7 @@ export default defineConfig({
     writeBundle(options){
       const out=resolve(options.dir || 'dist')
       mkdirSync(out,{recursive:true})
-      for(const path of ['bust.glb','fonts','space/maps','src/hand-worker.js','vendor/mediapipe']){
+      for(const path of ['music','cube.svg','bust.glb','fonts','space/maps','src/hand-worker.js','vendor/mediapipe']){
         cpSync(resolve('public',path),resolve(out,path),{recursive:true})
       }
       writeFileSync(resolve(out,'.nojekyll'),'')

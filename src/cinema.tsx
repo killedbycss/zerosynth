@@ -1,9 +1,10 @@
-import {Suspense,useMemo,useRef} from 'react'
-import {Canvas,useFrame} from '@react-three/fiber'
+import {Suspense,useEffect,useMemo,useRef} from 'react'
+import {Canvas,useFrame,useThree} from '@react-three/fiber'
 import {RoundedBox,useGLTF} from '@react-three/drei'
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js'
 import * as T from 'three'
 
+import {renderScale} from "./budget"
 import {duration,finale,ramp,ignition,type Mode} from './motion'
 import {makeArm} from './rig'
 import {Fusion} from './fusion'
@@ -70,22 +71,40 @@ export function Figure({mode,time,ready,clap=false}:Props){
    return {body,arms,origin:arms[1].wristPos,orientation:arms[1].orientation,tips:arms.flatMap(arm=>arm.tips)}
  },[scene])
  const rendered=useRef(false)
- useFrame(({camera,size,clock,gl,invalidate})=>{
+ const previous=useRef<Mode|null>(null)
+ const startPose=useMemo(()=>({position:new T.Vector3(),rotation:new T.Quaternion(),valid:false}),[])
+ useFrame(({camera,size,gl,invalidate})=>{
    if(mode==='setup'&&time.current<duration.setup)invalidate()
    if(!rendered.current&&size.width>1&&size.height>1){
      rendered.current=true
      requestAnimationFrame(()=>{void document.fonts.ready.then(ready)})
    }
-   const t=time.current,now=reduced?0:clock.elapsedTime
+   const t=mode==='setup'?Math.min(duration.setup,time.current):time.current,now=reduced?0:mode==='intro'?t+duration.setup:mode==='end'?T.MathUtils.lerp(t,duration.setup,ramp(t,5.2,7.4)):t
    const end=finale(t)
    const closing=mode==='end',forming=mode==='intro',home=closing?ramp(t,4.03,7.32):0
    const alpha=String(forming?1-ramp(t,4.84,6.41):closing?ramp(t,0,1.2):1)
    if(gl.domElement.style.opacity!==alpha)gl.domElement.style.opacity=alpha
    const root=holder.current!
+   if(forming&&previous.current==='setup'){
+     startPose.position.copy(root.position)
+     startPose.rotation.copy(root.quaternion)
+     startPose.valid=true
+     for(const arm of arms)arm.rememberOpening()
+   }else if(!forming)startPose.valid=false
+   const enteringEnd=closing&&previous.current!=='end'
+   previous.current=mode
    const close=end.grip
    const push=forming?ramp(t,.12,3.56)*(1-.87*ramp(t,3.71,6.22)):0
    const portrait=size.width<size.height
-   const fit=portrait?Math.min(1,size.width/(size.height*(forming?.71:.56))):1
+   // Reserve room for the full launch caption on short portrait screens.
+   const fit=portrait?Math.min(1,size.height/765,size.width/(size.height*(.56+.15*push))):1
+   const idleY=1.1+(portrait?.55:0)+.022*Math.sin((reduced?0:duration.setup)*1.62)
+   if(enteringEnd){
+     root.rotation.set(0,0,0)
+     root.position.set(.15,idleY,0)
+     root.updateMatrixWorld(true)
+     for(const arm of arms)arm.rememberHome(reduced?0:duration.setup)
+   }
    const zoom=size.height/(closing?T.MathUtils.lerp(clap?6.8/fit:2.38-.17*close,14.2/fit,home):(14.2-6.42*push)/fit)
    if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix()}
    for(const arm of arms)arm.reset()
@@ -108,19 +127,27 @@ export function Figure({mode,time,ready,clap=false}:Props){
      root.rotation.set(.057*push,.054*Math.sin(now*.94)*tilt,.012*Math.sin(now*1.34)*tilt)
      root.position.set(.15,1.1-1.27*push+.022*Math.sin(now*1.62),0)
    }
-   if(mode==='setup'&&portrait)root.position.y+=.55
-   root.updateMatrixWorld(true)
-   if(closing&&clap){
-     for(const arm of arms)arm.act(t,now,false,false,true)
-   }else if(closing){
-     const relax=ramp(t,4.35,6.8)
-     for(const arm of arms)arm.returnHome(t,now,relax,arm===arms[1])
+   if(!closing&&portrait)root.position.y+=.55*(1-push)
+   const join=ramp(t,0,.72)
+   if(forming&&startPose.valid&&join<1){
+     root.position.lerp(startPose.position,1-join)
+     root.quaternion.slerp(startPose.rotation,1-join)
    }
-   else for(const arm of arms)arm.act(t,now,forming,false)
+   root.updateMatrixWorld(true)
+   for(const arm of arms){
+     if(closing){
+       if(clap)arm.act(Math.min(t,5.92),now,false,false,true)
+       else arm.act(t,now,false,true)
+       arm.returnHome(clap?ramp(t,5.65,7.3):ramp(t,4.35,7.12))
+     }else{
+       arm.act(t,now,forming,false)
+       if(forming&&startPose.valid&&join<1)arm.blendOpening(join)
+     }
+   }
    const {feed,flare}=ignition(t)
-   const glow=closing?arrival*(1-ramp(t,2.9,3.6)):forming?feed+flare*3.8:0
+   const glow=closing&&clap?Math.exp(-((t-3.59)**2)/.075)*5:closing?arrival*(1-ramp(t,2.9,3.6)):forming?feed+flare*3.8:0
    light.current!.intensity=glow*(closing?1.8:35)*(1+.052*Math.sin(now*15))
-   light.current!.position.set(0,0,closing?.42:2.91)
+   light.current!.position.set(0,0,closing?(clap?2.45:.42):2.91)
    root.visible=alpha!=='0'
  })
  return <>
@@ -134,9 +161,30 @@ export function Figure({mode,time,ready,clap=false}:Props){
  <Fusion mode={mode} time={time} tips={tips}/>
  </>
 }
+// The film clock is shared with the system. Avoid rendering repeated frames
+// during texture loading, after the fade and on high refresh rate displays.
+function FilmFrames({mode,time,quality}:Props){
+ const advance=useThree(s=>s.advance)
+ useEffect(()=>{
+   if(mode!=='intro'&&mode!=='end')return
+   let id=0,last=-1
+   const draw=()=>{
+     const t=time.current
+     if(mode==='intro'&&last>=6.41)return
+     if(!document.hidden&&t-last>=1/(quality===0?30:60)-.001){
+       advance(t,false)
+       last=t
+     }
+     id=requestAnimationFrame(draw)
+   }
+   id=requestAnimationFrame(draw)
+   return ()=>cancelAnimationFrame(id)
+ },[advance,mode,time,quality])
+ return null
+}
 export function Cinema(props:Props){
  return <div className={'cinema '+props.mode+'-shot '+(props.visible?'show':'hide')}>
- <Canvas orthographic camera={{position:[0,0,12],near:.01,far:50}} dpr={props.mode==='play'?.1:[1,[1.15,1.55,2][props.quality]]} gl={{antialias:true,powerPreference:"default"}}
-   frameloop={props.mode==='play'?'never':props.mode==='setup'?'demand':'always'}>
- <Suspense fallback={null}><Figure {...props}/></Suspense></Canvas></div>
+ <Canvas orthographic camera={{position:[0,0,12],near:.01,far:50}} dpr={props.mode==='play'?.1:renderScale(innerWidth,innerHeight,props.quality)*[.86,.81,.88][props.quality]} gl={{antialias:true,powerPreference:"default"}}
+   frameloop={props.mode==='setup'?'demand':'never'}>
+ <Suspense fallback={null}><FilmFrames {...props}/><Figure {...props}/></Suspense></Canvas></div>
 }

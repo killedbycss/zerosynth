@@ -1,138 +1,200 @@
-import {OrbitClock} from './orbit'
-import * as Tone from 'tone'
-import { presets } from './presets'
+import {capture} from './recording'
+const captureURL=new URL('./capture.js',import.meta.url).href
+import {phaseRates,type initialSettings} from './orbit'
+import type {Mode} from './motion'
 
-function createTrack(config: typeof presets[number]['tracks'][number], output: Tone.Gain) {
-    const {voice} = config
-    const volume = new Tone.Volume(config.level).connect(output)
-    const delay = config.echo ? new Tone.FeedbackDelay(.3,.27).connect(volume) : undefined
-    if (delay) delay.wet.value = config.echo
-    const filter = new Tone.Filter(config.cutoff,'lowpass').connect(delay ?? volume)
-    const envelope = {attack:voice==='pad'?.35:.004, decay:.17, sustain:voice==='pad'?.62:.09, release:voice==='pad'?.75:.16}
-    const synth = voice==='noise' ? new Tone.NoiseSynth({envelope}) :
-      voice==='kick' ? new Tone.MembraneSynth({envelope}) :
-      voice==='bell' || voice==='metal' || voice==='wood' ? new Tone.FMSynth({harmonicity:voice==='metal'?3.71:2, modulationIndex:voice==='wood'?1:5,envelope}) :
-      new Tone.Synth({oscillator:{type:voice==='lead'?'triangle':voice==='pad'?'sawtooth':'sine'},envelope})
-    synth.connect(filter)
-    let phrase = 0
-    return { config, volume, reset(){phrase=0}, play(time:number, velocity:number, beat:number) {
-      if (synth instanceof Tone.NoiseSynth) synth.triggerAttackRelease(beat/8,time,velocity)
-      else synth.triggerAttackRelease(config.notes[phrase++%config.notes.length],voice==='pad'?beat*1.5:beat/4,time,velocity)
-    }, dispose(){ synth.dispose(); filter.dispose(); delay?.dispose(); volume.dispose() }}
+const files=['Ereb','Selena','Gaia','Hephaestus','Hypatia','Kronos','Ether']
+const balance=[.56,.87,.68,.38,.55,.4,.27]
+const colours=[
+ [.4,1,.45,.2,.65,.1,1],[1,.7,.45,.45,.8,.8,.3],
+ [.95,1,1,.85,1,.8,.85],[.85,1,1,1,.85,1,.85],
+ [1,.78,1,1.4,.8,1.25,1.5],[.22,.72,1,.36,1,.1,1.3],[.17,1,.31,.11,.32,.08,.48]
+]
+type Scene={settings:ReturnType<typeof initialSettings>,phase:number,gravity:number,attack:number,
+ safe:boolean,mode:Mode,paused:boolean,muted:boolean,focus:number,delivery:number,waiting:boolean}
+
+function channel(ctx:AudioContext,out:AudioNode,buffer:AudioBuffer){
+ const pan=ctx.createStereoPanner()
+ const source=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain()
+ source.buffer=buffer
+ source.loop=true
+ gain.gain.value=0
+ filter.Q.value=-4
+ // Modulate dynamics rather than detuning individual parts.
+ const pulse=ctx.createOscillator(),depth=ctx.createGain(),accent=ctx.createGain()
+ accent.gain.value=.88
+ depth.gain.value=0
+ pulse.connect(depth).connect(accent.gain)
+ source.connect(filter).connect(accent).connect(gain).connect(pan).connect(out)
+ return {source,filter,gain,pulse,depth,pan}
 }
 
-const rates=[.65,.85,1,1.15,1.3,.8,.5]
-const voices = [2,4,1,3,4,2,0,0]
-export const initialSettings = () => voices.map(() => ({ present:true, orbit:0, spin:0, speeds: [0,0,0,0] }))
-type Settings = ReturnType<typeof initialSettings>
-type Track = ReturnType<typeof createTrack>
-
-class Engine {
-  phase = 2
-  private sun?: Tone.Oscillator
-  private sunlight?: Tone.Gain
-  gravity = 1
-  paused = false
-  sound(level:number) {
-    if (!this.sun && level) {
-      this.sunlight = new Tone.Gain(0).toDestination()
-      this.sun = new Tone.Oscillator(110,'sine').connect(this.sunlight).start()
-    }
-    this.sun?.frequency.rampTo([73,82,110,123,98,82,55][this.phase],1)
-    this.sunlight?.gain.rampTo(level*.035,.35)
-    this.master?.gain.rampTo(level*.55,.1)
-  }
-  private settings = initialSettings()
-  private clocks = new Map<number,{last:number; orbit?:OrbitClock; tracks:Map<number,Track>}>()
-  private master?: Tone.Gain
-  private limiter?: Tone.Limiter
-  private generation = 0
-
-  private beat(orbit:number){
-    return 60/(96*rates[this.phase]*Math.max(.25,orbit)*this.gravity)
-  }
-
-  // The renderer supplies the starting location only. Audio owns playback
-  // position thereafter, including while the camera is inside a planet.
-  location(index:number,theta:number,ray:number){
-    const clock=this.clocks.get(index)
-    if(!clock||this.paused)return theta
-    if(!clock.orbit){
-      clock.orbit=new OrbitClock(theta,ray)
-      clock.last=Tone.immediate()
-    }
-    const dt=Math.max(0,Tone.immediate()-clock.last)
-    return clock.orbit.angle(ray,dt,this.beat(this.settings[index].orbit))
-  }
-
-  trackCount(){
-    let total=0
-    for(const clock of this.clocks.values())total+=clock.tracks.size
-    return total
-  }
-  unlock() { return Tone.start() }
-
-  private tick = () => {
-    const now=Tone.immediate()
-    for(const [index,clock] of this.clocks){
-      const seconds=Math.max(0,now-clock.last)
-      clock.last=now
-      if(this.paused||!clock.orbit)continue
-      const state=this.settings[index]
-      const beat=this.beat(state.orbit)
-      clock.orbit.advance(seconds,beat,(step,age)=>{
-        const slot=step%16
-        for(const track of clock.tracks.values()){
-          if(step===0)track.reset()
-          if(state.spin>0&&track.config.pattern[slot]==='x'&&Math.random()<track.config.chance)
-            track.play(now+Math.max(.002,.03-age),track.config.velocity*state.spin*(slot%4===0?1:.8),beat)
-        }
-      })
-    }
-  }
-
-  async update(settings: Settings) {
-    this.settings = settings
-    const version = ++this.generation
-    const count = settings.reduce((n,w)=>n+w.speeds.filter(Boolean).length,0)
-    if (count && !this.master) {
-      await this.unlock()
-      if (version !== this.generation) return
-      this.limiter = new Tone.Limiter(-2).toDestination()
-      this.master = new Tone.Gain(0).connect(this.limiter)
-      Tone.getContext().on('tick',this.tick)
-    }
-    if (!this.master) return
-
-    settings.forEach((state,index)=>{
-      let clock = this.clocks.get(index)
-      if (!clock && state.speeds.some(Boolean)) {
-        clock = {last:Tone.immediate(),tracks:new Map()}
-        this.clocks.set(index,clock)
-      }
-      if (!clock) return
-      for (const [sector,speed] of state.speeds.entries()) {
-        const track = clock.tracks.get(sector)
-        if (speed && !track) clock.tracks.set(sector,createTrack(presets[voices[index]].tracks[sector],this.master!))
-        if (!speed && track) {
-          clock.tracks.delete(sector)
-          track.volume.volume.rampTo(-96,.035)
-          setTimeout(()=>track.dispose(),180)
-        }
-      }
-      if (!clock.tracks.size) this.clocks.delete(index)
-    })
-  }
-
-  dispose(){
-    this.sun?.dispose(); this.sunlight?.dispose(); this.sun=undefined; this.sunlight=undefined
-    this.generation++
-    if(this.master) Tone.getContext().off('tick',this.tick)
-    for(const clock of this.clocks.values()) for(const track of clock.tracks.values()) track.dispose()
-    this.clocks.clear()
-    this.master?.dispose()
-    this.limiter?.dispose()
-    this.master=undefined
-  }
+// One shared transport. Silent voices keep their position in the four-bar phrase.
+class Score {
+ private profile=0
+ private recorderReady?:Promise<void>
+ private save?:()=>void
+ async record(){
+   if(!this.ctx||!this.limit||!this.ctx.audioWorklet)throw Error('AudioWorklet')
+   const bus=this.limit
+   this.recorderReady??=this.ctx.audioWorklet.addModule(captureURL)
+   await this.recorderReady
+   if(bus!==this.limit||this.save)return false
+   this.save=capture(this.ctx,bus)
+   return true
+ }
+ export(){
+   this.save?.()
+   this.save=undefined
+ }
+ quality(index:number){
+   this.profile=index
+   if(this.scene)this.mix(this.scene)
+ }
+ private cinema?:GainNode
+ private ctx?:AudioContext
+ private master?:GainNode
+ private voices:ReturnType<typeof channel>[]=[]
+ private scene?:Scene
+ private session?:AbortController
+ private limit?:DynamicsCompressorNode
+ private lastClick=-1
+ private alarm?:GainNode
+ private cache?:Promise<AudioBuffer[]>
+ start(){
+   this.stop()
+   const ctx=this.ctx??=new AudioContext({latencyHint:'interactive'})
+   void ctx.resume()
+   const master=this.master=ctx.createGain(),limit=this.limit=ctx.createDynamicsCompressor()
+   limit.threshold.value=-6
+   limit.knee.value=5
+   limit.ratio.value=12
+   limit.attack.value=.004
+   master.connect(limit).connect(ctx.destination)
+   const session=this.session=new AbortController()
+   this.cache??=Promise.all(files.map(async file=>{
+     const response=await fetch(new URL('music/'+file+'.wav',document.baseURI))
+     if(!response.ok)throw Error(file)
+     return ctx.decodeAudioData(await response.arrayBuffer())
+   }))
+   return this.cache.then(buffers=>{
+     if(session.signal.aborted)return
+     this.voices=buffers.map(buffer=>channel(ctx,master,buffer))
+     const start=ctx.currentTime+.06
+     for(const {source,pulse} of this.voices){source.start(start);pulse.start(start)}
+     if(this.scene)this.mix(this.scene)
+   }).catch(error=>{
+     this.cache=undefined
+     if(!session.signal.aborted)throw error
+   })
+ }
+ stop(){
+   this.export()
+   this.cinema?.disconnect()
+   this.cinema=undefined
+   this.session?.abort()
+   this.voices.forEach(v=>{v.source.stop();v.pulse.stop()})
+   this.voices=[]
+   this.limit?.disconnect()
+   this.master?.disconnect()
+   this.master=undefined
+   this.scene=undefined
+   this.alarm=undefined
+ }
+ private tone(hz:number,to:number,volume:number,length:number,delay=0,attack=.025,bus=this.master){
+   const c=this.ctx
+   if(!c||!bus)return
+   const t=c.currentTime+delay,o=c.createOscillator(),g=c.createGain()
+   o.frequency.setValueAtTime(hz,t).exponentialRampToValueAtTime(to,t+length)
+   g.gain.setValueAtTime(0,t).linearRampToValueAtTime(volume,t+attack).exponentialRampToValueAtTime(.00001,t+length)
+   o.connect(g).connect(bus)
+   o.start(t);o.stop(t+length)
+   return g
+ }
+ // Fire cues on crossings of visual time, even when the renderer drops frames.
+ film(mode:'intro'|'end',from:number,to:number){
+   const c=this.ctx
+   if(!c||!this.master)return
+   if(!this.cinema){this.cinema=c.createGain();this.cinema.connect(this.master)}
+   const bus=this.cinema
+   const cue=(time:number,notes:number[],level:number,length:number,attack:number,step=0)=>{
+     if(from>=time||to<time)return
+     notes.forEach((f,i)=>this.tone(f,f,level/(1+.36*i),length,i*step,attack,bus))
+   }
+   if(mode==='intro'){
+     cue(.41,[73.42,110,220],.07,4.6,1.65,.17)
+     cue(1.08,[440,659.26,880,1174.66],.022,2.7,.14,.32)
+     cue(2.78,[55,110.4],.12,1.6,.73)
+     cue(3.73,[73.42,146.83,220,293.66,440,587.33],.112,3.1,.045,.036)
+     cue(4.42,[880,659.26,440],.024,2.1,.18,.24)
+   }else{
+     cue(.05,[146.83,220,293.66],.058,4.1,.92,.1)
+     cue(2.42,[55,73.42,110],.095,2.1,.75)
+     cue(3.61,[587.33,440,293.66,220],.048,2.5,.075,.19)
+     cue(4.7,[146.83,293.66,440],.046,2.64,.42)
+   }
+ }
+ click(){
+   const now=this.ctx?.currentTime??0
+   if(now-this.lastClick<.09)return
+   this.lastClick=now
+   this.tone(880,660,.018,.1,0,.005)
+ }
+ outcome(result:'miss'|'hit'|'blocked'|'arrival'){
+   if(result==='hit'){
+     this.tone(155,28,.27,2.5)
+     this.tone(76,37,.13,3,.09)
+   }else if(result==='arrival'){
+     ;[220,330,440].forEach((f,i)=>this.tone(f,f,.06,1.8,i*.17))
+   }else if(result==='miss')this.tone(220,660,.055,.76)
+   else this.tone(147,110,.055,.35)
+ }
+ update(s:Scene){
+   const c=this.ctx,old=this.scene
+   if(!c||!this.master)return
+   if(s.mode==='setup'){this.stop();void c.suspend();return}
+   this.scene=s
+   if(s.paused!==old?.paused)void (s.paused?c.suspend():c.resume())
+   if(!old&&s.muted)this.master.gain.value=0
+   this.master.gain.setTargetAtTime(s.muted?0:.87,c.currentTime,.025)
+   if(old?.mode!==s.mode&&this.cinema){
+     this.cinema.gain.setTargetAtTime(0,c.currentTime,.035)
+     this.cinema=undefined
+   }
+   if(s.mode==='play'){
+     if(old&&old.gravity!==s.gravity)this.tone(110,110*s.gravity,.11,2.95,0,.6)
+     if(s.delivery&&old?.delivery!==s.delivery)this.tone(146.83,220,.07,2)
+     if(old?.attack!==s.attack||old.safe!==s.safe){
+       if(this.alarm){
+         this.alarm.gain.cancelScheduledValues(c.currentTime)
+         this.alarm.gain.setTargetAtTime(0,c.currentTime,.05)
+       }
+       this.alarm=s.attack>=0&&!s.safe?this.tone(55,98,.085,8.1,0,7.95):undefined
+     }
+     if(old&&s.focus!==old.focus&&s.focus>=0)this.click()
+   }
+   this.mix(s,old?.phase!==s.phase)
+ }
+ private mix(s:Scene,transition=false){
+   const t=this.ctx!.currentTime
+   const rate=phaseRates[s.phase]*s.gravity
+   this.voices.forEach(({source,gain,filter,pulse,depth,pan},i)=>{
+     const w=s.settings[i]
+     const active=w.present&&w.orbit>0&&s.mode!=='intro'&&!(s.waiting&&s.delivery%10===i)
+     const focus=s.focus<0?1:s.focus===i?1.28:.59
+     const danger=s.attack===i&&!s.safe
+     const volume=active?balance[i]*colours[s.phase][i]*focus*w.spin*(.4+.17*w.orbit)*(danger?.38:1):0
+     const cutoff=[1400,3200,9700,13500,16500,5000,2400][s.phase]*(.2+.8*w.spin)*(.45+.55*w.orbit)
+     const fade=transition ? .62 : .18
+     pulse.frequency.setTargetAtTime(rate*w.orbit*80/60,t,fade)
+     depth.gain.setTargetAtTime(.14*w.orbit,t,.12)
+     const ceiling=this.profile===1?19000:15000
+     const width=this.profile===2?[.12,-.39,-.22,.46,.32,0,-.56][i]:0
+     pan.pan.setTargetAtTime(width,t,.2)
+     filter.frequency.setTargetAtTime(Math.min(ceiling,danger?570:cutoff*(this.profile===1?1.6:1)),t,fade)
+     source.playbackRate.setTargetAtTime(s.gravity,t,.26)
+     gain.gain.setTargetAtTime(s.mode==='end'?0:volume,t,s.mode==='end'?1.1:active?fade:.045)
+   })
+ }
 }
-export const engine=new Engine()
+export const score=new Score()

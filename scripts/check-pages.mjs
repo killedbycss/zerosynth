@@ -23,6 +23,7 @@ for(const [,path] of html.matchAll(/(?:src|href)="([^"]+)"/g)){
 for(const file of ['./bust.glb','./src/hand-worker.js','./vendor/mediapipe/vision_bundle.mjs',
   './vendor/mediapipe/hand_landmarker.task','./vendor/mediapipe/wasm/vision_wasm_internal.wasm',
   './vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm'])check(file)
+ check("./space/maps/kronos.png")
 for(let n=11;n<=17;n++)check('./space/maps/'+n+'.png')
 for(let n=130;n<=136;n++){
  const plate=readdirSync(resolve(root,'assets')).find(f=>f.startsWith('image '+n+'-'))

@@ -35,11 +35,11 @@ const particles=`
      float disc=sin(turn)*r;
      p=vec3(r*cos(turn),disc*.56+.18*sin(turn*3.+time),2.+disc*.37);
      p.xy=mat2(.95,.31,-.31,.95)*p.xy;
-     opacity*=.7*sin(f*3.1416);
+     opacity*=.24*sin(f*3.1416);
      if(release>0.){
        r=release*(1.1+6.7*v);
        p=vec3(cos(a)*r,sin(a)*r*(.76+.22*seed),2.+sin(id));
-       opacity=sin(release*3.1416)*(.35+.42*w);
+       opacity=sin(release*3.1416)*(.08+.16*w);
        heat=.28+v*.5;
      }
    }
@@ -60,11 +60,7 @@ const bloom=`
    float r=length(coord);
    float streak=exp(-abs(coord.y)*58.-abs(coord.x)*.85);
    float haze=exp(-r*1.9);
-   float ripple=.023*sin(13.*atan(coord.y,coord.x)+time*6.);
-   float wave=exp(-abs(r-.71+ripple)*16.);
-   float front=exp(-abs(r-.64-2.7*release+ripple)*11.)*sin(release*3.14159);
-   haze+=.48*exp(-abs(r-.41-.08*sin(time*9.))*7.);
-   float f=.58*front+flare*(streak+.56*haze+.22*wave)+energy*.22*haze;
+   float f=flare*(streak+.42*haze)+energy*.11*haze;
    gl_FragColor=vec4(mix(vec3(.055,.52,.85),vec3(.72,.98,1.),flare),min(f,1.));
  }`
 export function Fusion({time,tips,mode}:{time:React.RefObject<number>;tips:T.Vector3[];mode:Mode}){
