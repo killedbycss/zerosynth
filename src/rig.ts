@@ -13,6 +13,17 @@ const opening=[
  [2.93,2.19,.15,1.35,-.08,.77,-.25,.28,.29],
  [3.64,...resting]
 ]
+const applause=[
+ [0,...resting],
+ [1.6,1.65,.12,1.65,1.38,.4,.32,.055,.44],
+ [2.77,1.18,-.28,1.86,1.64,.35,.42,.035,.3],
+ [3.16,1.32,-.31,1.94,1.62,.3,.41,.04,.3],
+ [3.59,.155,-.38,2.12,1.57,.15,.35,.025,.09],
+ [3.78,.18,-.38,2.12,1.57,.15,.35,.025,.09],
+ [4.28,.51,-.36,2.02,1.53,.21,.38,.05,.19],
+ [5.55,1.54,.09,1.77,1.42,.39,.35,.07,.46],
+ [7.2,...resting]
+]
 const synthesis=[
  [0,...resting],
  [.68,2.20,.99,1.32,1.42,.42,.54,.24,.53],
@@ -95,9 +106,9 @@ export function makeArm(body:Object3D,sign:number){
  function reset(){
    for(const bone of rest)bone.node.quaternion.copy(bone.rotation)
  }
- function act(t:number,now:number,forming:boolean,closing:boolean){
-   const beat=Math.max(0,t-(sign===1?.075:0))
-   pose(forming?synthesis:opening,beat,sample)
+ function act(t:number,now:number,forming:boolean,closing:boolean,clap=false){
+   const beat=Math.max(0,t-(!clap&&sign===1?.075:0))
+   pose(clap?applause:forming?synthesis:opening,beat,sample)
    const [x,y,z,elevation,depth,roll,curl,fan]=sample
    const breath=Math.sin(1.62*now+sign*.38)
    if(!closing){
@@ -151,5 +162,15 @@ export function makeArm(body:Object3D,sign:number){
      tips[i].setFromMatrixPosition(chain[2].node.matrixWorld).lerp(delta.setFromMatrixPosition(chain[1].node.matrixWorld),-.72)
    }
  }
- return {act,reset,tips,orientation,wristPos}
+ const joints=[...rest,...digits.flat()].map(({node})=>({node,from:new Q()}))
+ function returnHome(t:number,now:number,progress:number,grasp:boolean){
+   if(grasp)act(t,now,false,true)
+   else for(const finger of digits)for(const bone of finger)bone.node.quaternion.copy(bone.rest)
+   for(const j of joints)j.from.copy(j.node.quaternion)
+   reset()
+   body.updateMatrixWorld(true)
+   act(3.7,now,false,false)
+   for(const j of joints)j.node.quaternion.slerp(j.from,1-progress)
+ }
+ return {act,reset,tips,orientation,wristPos,returnHome}
 }

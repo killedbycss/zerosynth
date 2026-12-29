@@ -165,3 +165,44 @@ export function palmScroll(){
     return {axis,step:Math.sign(d)};
   }
 }
+
+// One owner per gesture. Wait through the second hand's arrival and give a
+// converging pair priority over a held pose.
+export function conductor(){
+  const clap=palmInput()
+  let since=0,pose='',anchor,last=-Infinity,next=0,paired=false,cool=0
+  return (hands,now,aspect=4/3)=>{
+    if(now-last>380||now<last){pose='';anchor=undefined;paired=false}
+    last=now
+    if(clap(hands,now,'clap',aspect)==='clap')return 'clap'
+    if(!hands.length){pose='';anchor=undefined;paired=false;return}
+    if(hands.some(h=>h.length!==21||h.some(p=>!Number.isFinite(p.x+p.y))))return
+    const p=hands.map(h=>describe(h,aspect)),a=p[0],h=hands[0]
+    if(p.length===2)cool=now+280
+    if(p.length===1&&now<cool)return
+    const gap=Math.hypot((h[4].x-h[8].x)*aspect,h[4].y-h[8].y)/a.span
+    const pinch=p.length===1&&!a.fist&&gap<(anchor===undefined?.34:.5)
+    if(pinch){
+      pose='';paired=false
+      const y=(h[4].y+h[8].y)*.5
+      anchor??=y
+      const dy=(anchor-y)/a.span
+      if(Math.abs(dy)>.42&&now>=next){
+        anchor=y;next=now+155
+        return {kind:'select',step:Math.sign(dy)}
+      }
+      return
+    }
+    anchor=undefined
+    const step=p.every(b=>b.open&&b.upright)?1:p.every(b=>b.fist)?-1:0
+    const key=step?p.length+'/'+step:''
+    if(key!==pose){pose=key;since=now;paired=false}
+    if(!step||!key||now<next)return
+    if(p.length===2){
+      if(paired||now-since<500||distance(a,p[1])<1.65*a.span)return
+      paired=true;next=now+400
+      return {kind:'phase',step}
+    }
+    if(now-since>=300){next=now+420;return {kind:'speed',step}}
+  }
+}

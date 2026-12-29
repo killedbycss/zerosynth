@@ -5,6 +5,7 @@ import type {Manifest} from '../artifacts'
 import type {initialSettings} from '../orbit'
 import {attackDuration,bypassSun,passDuration,ramp,turtlePath} from '../motion'
 import {at,livePlan,distance,motion,type Route} from './routes'
+import {steer} from './swim'
 import {sculpt,pose} from './tortoise'
 import {cruiser,Hull,weapon} from './cruiser'
 import {portal} from './portal'
@@ -13,6 +14,7 @@ import {fracture} from './rupture'
 type Delivery={key:number,age:number,side:number}
 type Props={
   groups:React.RefObject<(T.Group|null)[]>
+  buttons:React.RefObject<(HTMLButtonElement|null)[]>
   orbit:React.RefObject<{theta:number[],progress:number}>
   age:React.RefObject<Delivery>
   events:Manifest
@@ -22,26 +24,29 @@ type Props={
   night:{value:number}
 }
 const seat=new T.Vector3()
-function swim(rig:T.Group,d:Delivery,target:T.Group|null,w:number,u:number){
- const t=d.age,sign=d.side||-1,out=ramp(t,14.1,passDuration),drop=ramp(t,12.685,15.05)
+
+function swim(release:T.Vector3,rig:T.Group,d:Delivery,target:T.Group|null,w:number,u:number){
+ const t=d.age,sign=d.side||-1,out=Math.max(0,(t-13)/(passDuration-13)),drop=ramp(t,12.685,15.05)
  const settle=1-ramp(t,9.84,12.685)
  const k=1.36*u*.37*(.063-.012*out)
  rig.scale.setScalar(k)
- const pitch=(.042*Math.sin(.87*t)*settle-.18*Math.sin(Math.PI*drop)+.29*Math.sin(out*Math.PI))*sign
- rig.rotation.set(.29+.045*Math.sin(.87*t),(sign===1?-Math.PI:0)+sign*(.347+.075*Math.sin(t*.55)+out*.55),pitch,'ZXY')
+ const travel=out*out*(1.6-.6*out)
+ const pitch=(.042*Math.sin(.87*t)*settle-.24*Math.sin(Math.PI*drop)+.095*Math.sin(out*Math.PI))*sign
+ rig.rotation.set(.29+.045*Math.sin(.87*t),(sign===1?-Math.PI:0)+sign*(.347+.075*Math.sin(t*.55)+out*.19),pitch,'ZXY')
  if(target){
    seat.set(.047*settle*Math.sin(t*.96)*k,.706*k+target.scale.x,0).applyQuaternion(rig.quaternion)
-   rig.position.copy(target.position).sub(seat)
-   rig.position.x-=sign*(u*.031*drop+(w*.57+sign*target.position.x+.16*u)*out)
-   rig.position.y+=u*(-.086*drop+.036*Math.sin(out*Math.PI))
-   rig.position.z-=u*.14*out
+   if(t<=12.685||!release.lengthSq())release.copy(target.position)
+   rig.position.copy(release).sub(seat)
+   rig.position.x-=sign*(u*.022*drop+(w*.59+sign*release.x+.16*u)*travel)
+   rig.position.y+=u*(-.084*drop+.026*Math.sin(out*Math.PI)+.007*drop*Math.sin(t*1.65))
+   rig.position.z-=u*.24*travel
  }else{
    const p=turtlePath(t/passDuration,0,.21*u,w,u)
    rig.position.set(p.x,p.y,0)
  }
  const p=rig.position
- p.y=T.MathUtils.lerp(p.y,bypassSun(p.x,p.y,u,target&&target.position.y<0?-1:1),target?drop:1)
- pose(rig,t)
+ p.y=T.MathUtils.lerp(p.y,bypassSun(p.x,p.y,u,target&&release.y<.11*u?-1:1),target?drop:1)
+ pose(rig,t+out*3.1)
 }
 
 // Recheck the projected silhouettes after user changes to the orbit or gravity.
@@ -63,12 +68,12 @@ function obstructed(route:Route,t:number,groups:Props['groups']['current'],index
 }
 
 type Surface=T.Mesh<T.BufferGeometry,T.ShaderMaterial>
-export function Flights({groups,orbit,age,events,settings,phase,overview,night}:Props){
+export function Flights({buttons,groups,orbit,age,events,settings,phase,overview,night}:Props){
  const gl=useThree(s=>s.gl),camera=useThree(s=>s.camera),scene=useThree(s=>s.scene)
  const fx=useRef<T.Group>(null),hull=useRef<T.Group>(null)
  const rig=useMemo(sculpt,[]),gun=useMemo(weapon,[]),gate=useMemo(()=>portal(night),[night]),debris=useMemo(fracture,[])
  const flight=useMemo(()=>({index:-1,t:Infinity,impact:0,route:null as Route|null,miss:false,
-   goal:new T.Vector3(),axis:new T.Vector3(),surface:null as Surface|null}),[])
+   prior:null as {x:number,y:number}|null,delivery:0,release:new T.Vector3(),goal:new T.Vector3(),axis:new T.Vector3(),surface:null as Surface|null}),[])
  useEffect(()=>{
    const timer=setTimeout(()=>{if(fx.current)void gl.compileAsync(fx.current,camera,scene)},250)
    return ()=>clearTimeout(timer)
@@ -77,17 +82,41 @@ export function Flights({groups,orbit,age,events,settings,phase,overview,night}:
    const u=Math.min(w,h),d=age.current,f=flight
    const visible=overview&&orbit.current.progress===1
    rig.visible=visible&&d.age<passDuration
-   if(rig.visible)swim(rig,d,groups.current[d.key%10]??null,w,u)
+   if(d.key!==f.delivery){f.delivery=d.key;f.release.set(0,0,0);f.prior=null}
+   if(rig.visible){
+     const cargo=groups.current[d.key%10]??null,eye=h*1.4
+     swim(f.release,rig,d,cargo,w,u)
+     const p=rig.position,k=u*(1-p.z/eye)
+     const obstacles=[]
+     for(const [i,g] of groups.current.entries()){
+       if(!g?.visible||(g===cargo&&d.age<13.3))continue
+       const m=1/(u*(1-g.position.z/eye))
+       obstacles.push({x:g.position.x*m,y:g.position.y*m,r:g.scale.x*m*(i===5?2.17:i===7?1.12:1)})
+     }
+     const load=cargo&&d.age<12.685?cargo.scale.x/u:0
+     const goal={x:p.x/k,y:p.y/k}
+     const free=steer(goal,f.prior,obstacles,dt,load)
+     f.prior=free
+     p.x=free.x*k;p.y=free.y*k
+     if(cargo&&load){
+       // Leave the orbit tangent uninterrupted as the planet floats free.
+       const attach=1-ramp(d.age,10.6,12.685)
+       cargo.position.x+=(free.x-goal.x)*k*attach
+       cargo.position.y+=(free.y-goal.y)*k*attach
+       const button=buttons.current[d.key%10],perspective=eye/(eye-cargo.position.z)
+       if(button)button.style.transform='translate(-50%, -50%) translate('+(cargo.position.x*perspective).toFixed(2)+'px,'+(-cargo.position.y*perspective).toFixed(2)+'px)'
+     }
+   }else f.prior=null
    gate.visible=hull.current!.visible=gun.root.visible=debris.root.visible=false
    if(events.attack>=0){
      const clock=attackDuration-events.countdown.current
      if(clock<0)return
-     if(f.index!==events.attack){
+     if(f.index!==events.attack||clock<f.t-.2){
        f.index=events.attack;f.impact=events.impact;f.t=clock;f.surface=null
        f.route=livePlan(w,h,settings,orbit.current.theta,phase,events.gravity,f.index,clock)
        events.blocked.current=!f.route
      }
-     f.t=T.MathUtils.clamp(f.t+Math.min(.12,dt),clock,Math.min(8,clock+.05))
+     f.t=clock
      f.miss=events.safe
    }else{
      if(f.index<0)return

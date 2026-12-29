@@ -1,6 +1,6 @@
 export function renderScale(width:number,height:number,quality:number){
-  const budget=[1050000,2050000,6500000][quality]
-  const limit=[1,1.35,2][quality]
+  const budget=[800000,1950000,4100000][quality]
+  const limit=[.92,1.35,2][quality]
   return Math.min(limit,Math.sqrt(budget/(width*height)))
 }
 

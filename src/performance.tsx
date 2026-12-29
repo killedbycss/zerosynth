@@ -36,7 +36,7 @@ function loadTest(canvas:HTMLCanvasElement){
  }
 }
 
-export function FrameStats({quality,change,playing,events}:{events:Manifest;quality:number;change:(level:number)=>void;playing:boolean}){
+export function FrameStats({limited,quality,change,playing,events}:{limited:React.RefObject<boolean>;events:Manifest;quality:number;change:(level:number)=>void;playing:boolean}){
  const gl=useThree(s=>s.gl)
  const aa=useMemo(()=>showFps?gl.getContext().getParameter(gl.getContext().SAMPLES):0,[gl])
  const log=useMemo(()=>({attack:-1,gravity:1,impact:0,delivery:0,collapse:0,debris:0,swim:0,
@@ -51,7 +51,7 @@ export function FrameStats({quality,change,playing,events}:{events:Manifest;qual
  },[gl,playing,sample])
  useFrame((_,dt)=>{
    if(!dt||document.hidden||dt>1)return
-   if(playing){
+   if(playing&&!limited.current){
      const level=sample.budget.sample(dt)
      if(level!==undefined)change(level)
    }

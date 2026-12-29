@@ -1,11 +1,11 @@
 import {useMemo,useRef} from 'react'
 import {useFrame} from '@react-three/fiber'
 import * as T from 'three'
-import {finale,ignition,ramp,type Mode} from './motion'
+import {ignition,type Mode} from './motion'
 
 const particles=`
  uniform vec3 tips[8];
- uniform float time,pixel,energy,release,closing;
+ uniform float time,pixel,energy,release;
  varying vec4 emission;
  void main(){
    float id=position.x,v=position.y,w=position.z;
@@ -17,12 +17,7 @@ const particles=`
    float size=.6+2.4*v*v;
    float opacity=energy;
    float heat=v*.41+f*.43;
-   if(closing>.5){
-     float radius=(1.-f)*(.25+.83*v);
-     float angle=phase*.785398+radius*4.4+time*.88+.057*w;
-     p=vec3(radius*cos(angle),radius*sin(angle),1.);
-     opacity*=sin(f*3.1416);
-   }else if(id<4800.){
+   if(id<4800.){
      vec3 tip=tips[int(phase)];
      float width=sin(f*3.14159);
      float angle=phase*2.4+f*5.+time*(1.12+phase*.11);
@@ -48,7 +43,7 @@ const particles=`
        heat=.28+v*.5;
      }
    }
-   emission=vec4(mix(vec3(.97,.32,.052),vec3(1.,.96,.68),heat),opacity);
+   emission=vec4(mix(vec3(.018,.26,.62),vec3(.68,.94,1.),heat),opacity);
    gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
    gl_PointSize=size*pixel;
  }`
@@ -70,11 +65,11 @@ const bloom=`
    float front=exp(-abs(r-.64-2.7*release+ripple)*11.)*sin(release*3.14159);
    haze+=.48*exp(-abs(r-.41-.08*sin(time*9.))*7.);
    float f=.58*front+flare*(streak+.56*haze+.22*wave)+energy*.22*haze;
-   gl_FragColor=vec4(mix(vec3(1.,.51,.09),vec3(1.,.99,.85),flare),min(f,1.));
+   gl_FragColor=vec4(mix(vec3(.055,.52,.85),vec3(.72,.98,1.),flare),min(f,1.));
  }`
 export function Fusion({time,tips,mode}:{time:React.RefObject<number>;tips:T.Vector3[];mode:Mode}){
  const group=useRef<T.Group>(null)
- const uniforms=useMemo(()=>({tips:{value:tips},time:{value:0},pixel:{value:1},energy:{value:0},flare:{value:0},release:{value:0},closing:{value:0}}),[tips])
+ const uniforms=useMemo(()=>({tips:{value:tips},time:{value:0},pixel:{value:1},energy:{value:0},flare:{value:0},release:{value:0}}),[tips])
  const points=useMemo(()=>{
    const data=new Float32Array(8800*3)
    for(let i=0;i<data.length/3;i++){
@@ -83,16 +78,15 @@ export function Fusion({time,tips,mode}:{time:React.RefObject<number>;tips:T.Vec
    return data
  },[])
  useFrame(({viewport})=>{
-   const t=time.current,closing=mode==='end'
+   const t=time.current
    const {feed,flare,release}=ignition(t)
    uniforms.pixel.value=viewport.dpr
    uniforms.time.value=t
-   uniforms.energy.value=closing?finale(t).reach*(1-ramp(t,2.9,3.6)):feed
+   uniforms.energy.value=feed
    uniforms.release.value=release
-   uniforms.flare.value=closing?0:flare
-   uniforms.closing.value=Number(closing)
-   group.current!.visible=closing?t<3.61:mode==='intro'&&t<5.28
-   group.current!.children[1].visible=!closing
+   uniforms.flare.value=flare
+   group.current!.visible=mode==='intro'&&t<5.28
+
  })
  return <group ref={group}>
   <points frustumCulled={false}>

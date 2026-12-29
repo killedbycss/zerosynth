@@ -1,4 +1,4 @@
-import {Corona} from './vfx'
+import {Cadence} from './cadence'
 import {Singularity,transfer} from './space/eclipse'
 import {renderScale} from './budget'
 import {FrameStats,showFps,stress} from './performance'
@@ -14,7 +14,7 @@ import { Group, TextureLoader } from 'three'
 import { Planet, planets, stages, SolarCycle, source } from './space/models'
 import type { Rotation } from './space/rotation'
 import {advanceOrbit,type initialSettings} from './orbit'
-import {orbitGeometry,angleDelta,orbitRadius,orbitDepth,diameters as sizes} from './orbit'
+import {orbitGeometry,orbitRadius,orbitDepth,diameters as sizes} from './orbit'
 
 const angles = [.6, 2.7, 4.12, 1.28, 5.34, 3.78, .45]
 
@@ -26,7 +26,7 @@ const slots = planets.map(p=>p.name).concat('sun')
 const ease = (t:number) => t*t*(3-2*t)
 const mix = (a:number,b:number,t:number) => a+(b-a)*t
 
-type OrbitProps = Pick<ViewProps,'time'|'mode'|'events'|'railVisible'|'settings'|'rotations'|'phase'|'angle'> & {
+type OrbitProps = Pick<ViewProps,'quality'|'time'|'mode'|'events'|'railVisible'|'settings'|'rotations'|'phase'|'angle'> & {
   buttons: React.RefObject<(HTMLButtonElement | null)[]>
   spread:React.MutableRefObject<number>
   dot:React.RefObject<SVGCircleElement|null>
@@ -35,14 +35,24 @@ type OrbitProps = Pick<ViewProps,'time'|'mode'|'events'|'railVisible'|'settings'
   selected:number
 }
 
-function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,hovered,phase,rotations,selected,angle}:OrbitProps) {
+function SolarThumb({phase,night}:{phase:number,night:{value:number}}){
+ const [u]=useState(()=>shellUniforms(night))
+ if(stages[phase].radius)return <SolarCycle night={night} phase={phase} detail={false} angle={0}/>
+ u.cloud.value=Number(phase===0)
+ u.proto.value=Number(phase===1)
+ u.shell.value=Number(phase===5)
+ u.age.value=4.9
+ return <group scale={.69}><Mist uniforms={u} detail={false} thumbnail/>
+   {phase===5&&<group scale={.47}><SolarCycle night={night} phase={6} detail={false} angle={0}/></group>}
+ </group>
+}
+function Orbits({quality,mode,time,events,railVisible,spread,dot,path,buttons,settings,hovered,phase,rotations,selected,angle}:OrbitProps) {
   const groups = useRef<(Group | null)[]>([])
   const {width,height} = useThree(state => state.size)
   const {major,minor,tilt,ray}=orbitGeometry(width,height)
   const unit = Math.min(width,height)/100
   const spacing = Math.min(68,height*.073,width*.106)
   const active=planets.map((_,i)=>i).filter(i=>settings[i].present)
-  const mini=useRef<Group>(null)
   const solarRail=useRef<Group>(null)
 
   const [fx]=useState(()=>transfer(!!events.dark))
@@ -74,10 +84,6 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
       if(!s.present||mode!=='play')return
       const previous=m.theta[i]
       if(s.orbit)m.theta[i]=advanceOrbit(previous,dt,s.orbit,phase,events.gravity)
-      if(s.orbit && angleDelta(previous,ray)>0 && angleDelta(m.theta[i],ray)<=0){
-        if(selected<0&&!reduced.matches)buttons.current[i]?.animate(
-          [{boxShadow:'0 0 0 1px #ffae5299'},{boxShadow:'0 0 0 12px #ffae5200'}],{duration:480})
-      }
       if(selected===i&&dot.current&&(s.orbit||!dot.current.hasAttribute("cx"))){
         dot.current.setAttribute('cx',String(80+64*Math.cos(m.theta[i]-ray+Math.PI)))
         dot.current.setAttribute('cy',String(38+28*Math.sin(m.theta[i]-ray+Math.PI)))
@@ -114,11 +120,6 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
     const railOpen=selected>=0&&railVisible&&(selected===sunIndex||active.length>1)
     reveal.current=mix(reveal.current,Number(railOpen),1-Math.exp(-delta*10))
     const miniSize=spacing*.31*reveal.current
-    if(mini.current){
-      mini.current.position.set((active.indexOf(selected)-(active.length-1)/2)*spacing,-rail,0)
-      mini.current.scale.setScalar(miniSize*(selected===5?.68:1.08)*t)
-      mini.current.visible=miniSize>.1
-    }
     if(solarRail.current){
       solarRail.current.visible=miniSize*t>.2
       solarRail.current.children.forEach((g,i)=>{
@@ -233,7 +234,7 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
       group.scale.setScalar(scale*hoverScale)
       // Rail slots with zero radius have no pixels, including their atmosphere.
       if(scale<.05)group.visible=false
-      if (updateHit && selected<0 && mode==='play' && group.visible) {
+      if (updateHit && selected<0 && mode==='play' && group.visible && !(delivered.current.age<12.685&&events.delivery%10===i)) {
         const hx = left*perspective
         const hy = top*perspective
         const transform='translate(-50%, -50%) translate('+hx.toFixed(2)+'px,'+hy.toFixed(2)+'px)'
@@ -242,20 +243,16 @@ function Orbits({mode,time,events,railVisible,spread,dot,path,buttons,settings,h
     })
   },-2)
   return <>
-    {mode!=='end'&&<Flights overview={mode==='play'&&selected<0} orbit={motion} settings={settings} phase={phase} night={fx.night} groups={groups} events={events} age={delivered}/>}
-    {selected>=0&&selected<sunIndex&&active.length>1&&<group ref={mini}><Suspense fallback={null}>
-      <Planet key={selected} index={selected} detail={false} rotation={rotations[selected]} speed={0} moving={settings[selected].orbit>0}/>
-    </Suspense></group>}
-    {selected===sunIndex&&<group ref={solarRail}>{stages.map((s,i)=><group key={s.name}><SolarCycle night={fx.night} phase={i} detail={false} angle={0}/></group>)}</group>}
+    {mode!=='end'&&<Flights buttons={buttons} overview={mode==='play'&&selected<0} orbit={motion} settings={settings} phase={phase} night={fx.night} groups={groups} events={events} age={delivered}/>}
+    {selected===sunIndex&&<group ref={solarRail}>{stages.map((s,i)=><group key={s.name}><SolarThumb phase={i} night={fx.night}/></group>)}</group>}
     <group ref={node => {groups.current[sunIndex] = node}}>
       <group><SolarCycle phase={phase===5?6:phase} detail={selected===sunIndex} angle={angle} fx={fx}/></group>
-      <Mist uniforms={mist} detail={selected===sunIndex}/>
+      <Mist quality={quality} uniforms={mist} detail={selected===sunIndex}/>
       <group renderOrder={5}><Singularity night={fx.night} collapse={fx.collapse} angle={angle}/></group>
     </group>
     {planets.map((planet,i) => {
       const state = settings[i]
       return <group key={planet.name} ref={node => {groups.current[i] = node}}>
-        <Corona pulse={pulse[i]}/>
         <Suspense fallback={null}>
           <Planet index={i} night={fx.night} detail={selected===i} rotation={rotations[i]} moving={state.orbit>0} speed={state.spin*.48}/>
         </Suspense>
@@ -270,7 +267,7 @@ function ReadyPlanet({index}:{index:number}){
   return null
 }
 function FirstFrame({loaded}:{loaded:()=>void}){
-  useLoader(TextureLoader,source(132))
+  useLoader(TextureLoader,source(130))
   const ready=useRef(false)
   useFrame(()=>{
     if(!ready.current){ready.current=true;loaded()}
@@ -301,6 +298,7 @@ type ViewProps = {
 }
 
 export function System({loaded,mode,events,railVisible,time,spread,projection,paused,quality,cursor,settings,phase,open,openSun,back,target,index,angle,rotations}:ViewProps) {
+  const limited=useRef(false)
   const [level,change]=useState(0)
   const [scale,setScale] = useState(()=>renderScale(innerWidth,innerHeight,quality))
   useEffect(()=>{
@@ -315,12 +313,14 @@ export function System({loaded,mode,events,railVisible,time,spread,projection,pa
   const [hovered,setHovered] = useState(-1)
   const selected = target==='system' ? -1 : target==='sun' ? sunIndex : index
   return <>
-    <Canvas frameloop={paused?"never":"always"} camera={{position:[0,0,1400],fov:2*Math.atan(.5/1.4)*180/Math.PI,near:1,far:30000}} dpr={scale*[1,.86,.72][level]}
-      gl={{antialias:true, alpha:true, powerPreference:'high-performance'}}>
-      <FrameStats events={events} quality={quality} change={change} playing={mode==='play'}/>
+    <Canvas frameloop="never" camera={{position:[0,0,1400],fov:2*Math.atan(.5/1.4)*180/Math.PI,near:1,far:30000}} dpr={scale*[1,.86,.72][level]}
+      gl={{antialias:true, alpha:true, powerPreference:'default'}}>
+      <Cadence quality={quality} events={events} active={mode!=='play'||selected>=0||hovered>=0} paused={paused}
+        selected={selected} phase={phase} moving={settings.some(s=>s.orbit>0&&s.present)} limited={limited}/>
+      <FrameStats limited={limited} events={events} quality={quality} change={change} playing={mode==='play'}/>
       {mode==='intro'&&<Suspense fallback={null}><FirstFrame loaded={loaded}/></Suspense>}
 
-      <Orbits mode={mode} events={events} time={time} railVisible={railVisible} spread={spread} dot={dot} path={path} rotations={rotations} buttons={buttons} hovered={hovered<0 ? cursor : hovered}
+      <Orbits quality={quality} mode={mode} events={events} time={time} railVisible={railVisible} spread={spread} dot={dot} path={path} rotations={rotations} buttons={buttons} hovered={hovered<0 ? cursor : hovered}
         settings={settings} phase={phase} selected={selected} angle={angle}/>
     </Canvas>
     {target==='planet'&&projection&&<svg className="projection" viewBox="0 0 160 76" aria-label="Проекция орбиты">

@@ -16,12 +16,12 @@ test('bust wrist joints stay within anatomical stops without frame flips',async(
    const wrist=scene.getObjectByName('wrist'+side)
    const rest=wrist.quaternion.clone()
    const bones=['wrist','lowerarm01','lowerarm02','finger2-1','finger3-2','finger1-1'].map(n=>scene.getObjectByName(n+side))
-   for(const mode of ['opening','formation','closing']){
+   for(const mode of ['opening','formation','closing','clap']){
      const prev=bones.map(b=>b.quaternion.clone())
      for(let k=0;k<=420;k++){
        arm.reset()
        scene.updateMatrixWorld(true)
-       arm.act(k/60,k/60,mode==='formation',mode==='closing')
+       arm.act(k/60,k/60,mode==='formation',mode==='closing',mode==='clap')
        assert.ok(rest.angleTo(wrist.quaternion)<.491)
        bones.forEach((b,i)=>{
          const step=b.quaternion.angleTo(prev[i])

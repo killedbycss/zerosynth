@@ -8,7 +8,7 @@ export const choices=[
  ['Низкое','Среднее','Высокое'],['Белый','Тёмный'],['Вручную','Автоматически','Без финала']
 ]
 const descriptions=[
- ['Аномалии','На харде крейсер и черепаха появляются сами.'],
+ ['Аномалии','На харде разрушитель и черепаха появляются сами.'],
  ['Режим игры','Выберите, как будут двигаться планеты.'],
  ['Состав системы','Нажимайте на названия, чтобы добавить или убрать планету.'],
  ['Вид интерфейса','Выберите, какие элементы управления оставить на экране.'],
@@ -17,11 +17,11 @@ const descriptions=[
  ['Жизнь Солнца','Смена стадии меняет темп всей системы.']
 ]
 const details=[
- ['Спонтанных событий не будет.','В режиме «Хард» меняйте скорость орбиты, чтобы уклониться от крейсера.'],
+ ['Спонтанных событий не будет.','В режиме «Хард» меняйте скорость орбиты, чтобы уклониться от разрушителя.'],
  ['Планеты начнут движение сами. По умолчанию цикл бесконечный.','Подсказки помогут запустить первую планету.','Вы сами запускаете планеты и меняете стадии Солнца.','Управляйте планетами и следите за появлением аномалий.'],
  [],
  ['Кнопки появятся при наведении на нижний правый угол.','Стадии Солнца, параметры планет и три артефакта.'],
- ['Для устройств с 4 ГБ памяти. Снижает разрешение сцены.','Разрешение сцены подстраивается под нагрузку. Детализация моделей сохраняется.','Больше деталей на экранах высокой плотности.'],
+ ['До 30 кадров в секунду. Снижает разрешение, детализацию газа и нагрузку от камеры.','Разрешение сцены подстраивается под нагрузку. Детализация моделей сохраняется.','До 60 кадров в секунду. Повышенная детализация туманности и плотность пикселей.'],
  ['Мягкий свет на белом фоне.','Контрастное освещение на тёмном фоне.'],
  ['Вы сами переключаете стадии стрелками.','Стадия меняется каждые 45 секунд. После белого карлика наступит финал.','После белого карлика начинается новый цикл.']
 ]
@@ -45,14 +45,16 @@ function Wheel({items,value,left=false,choose,marked,browse}:{items:string[],val
  const index=(p:number)=>(p%n+n)%n
  const move=(p:number,click=false)=>{
    if(!loop&&(p<0||p>=n))return
+   if(p!==position)navigator.vibrate?.(8)
    rotate(p)
    ;(click?choose:browse??choose)(index(p))
  }
  const positions=loop?Array.from({length:15},(_,i)=>position+i-7):items.map((_,i)=>i)
  return <div className={'wheel '+(left?'left':'right')} onWheel={e=>{
    const now=performance.now()
-   if(!e.deltaY||Math.abs(e.deltaY)<Math.abs(e.deltaX))return
-   if(now-last.current>305){move(position+Math.sign(e.deltaY));last.current=now}
+   const delta=Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY
+   if(!delta)return
+   if(now-last.current>305){move(position+Math.sign(delta));last.current=now}
  }} onTouchStart={e=>start.current=e.touches[0].clientY} onTouchEnd={e=>{
    const dy=start.current-e.changedTouches[0].clientY
    if(Math.abs(dy)>30)move(position+Math.sign(dy))
@@ -87,7 +89,7 @@ export function Setup({options,update,worlds,change,start,show,ready}:{ready:boo
  },[moving,destination])
  const [editing,edit]=useState(false)
  const [preview,peek]=useState(false)
- function previewHero(v:boolean){peek(v);show(true)}
+ function previewHero(v:boolean){peek(v);show(v||!editing)}
  const [picked,pick]=useState(false)
  const many=category===2
  const current=options[category]
@@ -108,9 +110,9 @@ export function Setup({options,update,worlds,change,start,show,ready}:{ready:boo
    <p className="welcome"><Caption text={ready?'Создайте свою солнечную систему.':'Загружаем персонажа и готовим свет…'}/></p>
    {ready&&<div className="mobile-launch">
      <button className="launch" onClick={start}>Нулевой синтезатор<small>Нажмите, чтобы начать</small></button>
-     <button className="configure" onClick={()=>sheet.current?.showModal()}>Настроить</button>
+     <button className="configure" onClick={()=>{show(false);sheet.current?.showModal()}}>Настроить</button>
    </div>}
-   <dialog ref={sheet} className="mobile-options" aria-label="Настройки синтезатора">
+   <dialog onClose={()=>show(true)} ref={sheet} className="mobile-options" aria-label="Настройки синтезатора">
      <header>Настройки<button onClick={()=>sheet.current?.close()}>Готово</button></header>
      {categories.map((title,k)=>k===2?<fieldset key={k}><legend>Планеты · {worlds.length} / {planets.length}</legend>
        {choices[k].map((name,i)=><button key={name} aria-pressed={i===0?worlds.length===planets.length:worlds.includes(i-1)}
@@ -126,7 +128,7 @@ export function Setup({options,update,worlds,change,start,show,ready}:{ready:boo
  {editing&&<div className="values" inert={moving||preview}><Wheel key={category} left items={choices[category]} value={options[category]} choose={choose} browse={many?i=>{pick(true);update(options.map((v,k)=>k===2?i:v))}:undefined} marked={many?i=>i?worlds.includes(i-1):worlds.length===planets.length:undefined}/></div>}
  <p className="welcome" aria-hidden={editing&&!preview}><Caption text={!ready?'Загружаем персонажа и готовим свет…':preview?'Всё готово. Нажмите на название, чтобы начать.':'Можно сразу начать игру или настроить синтезатор справа.'}/></p>
  {editing&&<p className="explain" aria-hidden={preview}><Caption text={description}/></p>}
- <Wheel items={categories} value={category} choose={i=>{peek(false);show(true);pick(false);if(!editing)setCategory(i);edit(true);selectCategory(i)}}/>
+ <Wheel items={categories} value={category} choose={i=>{peek(false);show(false);pick(false);if(!editing)setCategory(i);edit(true);selectCategory(i)}}/>
  <button className="launch" disabled={!ready} onPointerEnter={()=>previewHero(true)} onPointerLeave={()=>previewHero(false)} onFocus={()=>previewHero(true)} onBlur={()=>previewHero(false)} onClick={start}>Нулевой синтезатор<small>Нажмите на название, чтобы начать</small></button>
  </div>
 }

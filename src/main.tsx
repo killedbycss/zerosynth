@@ -13,7 +13,7 @@ import {Setup,defaults,choices} from './setup'
 import '@fontsource-variable/lora'
 import {Cinema} from './cinema'
 import {attackDuration,duration,evaded} from './motion'
-import {Arrow,PausePanel} from './panel'
+import {Arrow,PausePanel,PhaseSelector} from './panel'
 import {ArtifactIcons} from './artifacts'
 import './style.css'
 
@@ -31,6 +31,7 @@ function App(){
  const [loaded,setLoaded]=useState(false)
  const [hero,showHero]=useState(true)
  const [ready,setReady]=useState(false)
+ const returned=useRef(false),clapped=useRef(false)
  const filmTime=useRef(0)
  const [delivery,deliver]=useState(0)
  const [impact,hit]=useState(0)
@@ -39,7 +40,7 @@ function App(){
  const [,level,,display,quality,dark,cycle]=options
  const [worlds,setWorlds]=useState(all)
  const [settings,set]=useState(initialSettings)
- const [phase,setPhase]=useState(2)
+ const [phase,setPhase]=useState(0)
  const [cursor,select]=useState(-1)
  const [view,look]=useState<'system'|'sun'|'planet'>('system')
  const [rotations]=useState(()=>all.map(()=>new Rotation()))
@@ -59,7 +60,13 @@ function App(){
  const [projection,project]=useState(false)
  const projectionTimer=useRef(0)
  useEffect(()=>()=>clearTimeout(projectionTimer.current),[])
- const paused=panel==='pause'
+ const [hidden,hide]=useState(document.hidden)
+ useEffect(()=>{
+   const sync=()=>hide(document.hidden)
+   document.addEventListener('visibilitychange',sync)
+   return ()=>document.removeEventListener('visibilitychange',sync)
+ },[])
+ const paused=panel==='pause'||hidden
  const playing=mode==='play'
  const sun=view==='sun', overview=view==='system'
  const w=settings[Math.max(cursor,0)]
@@ -67,7 +74,7 @@ function App(){
  // Decode the first solar plate and maps while the welcome screen is idle.
  useEffect(()=>{
    if(!ready||mode!=='setup')return
-   const queue=[source(132),...planets.map(p=>p.map)]
+   const queue=[source(130),...planets.map(p=>p.map)]
    const timer=window.setInterval(()=>{
      const file=queue.shift()
      if(file)useLoader.preload(TextureLoader,file)
@@ -78,12 +85,13 @@ function App(){
  function option(i:number,v:number){if(i===3)armCruiser(false);setOptions(o=>o.map((x,j)=>i===j?v:x))}
  function dismiss(){teach(false);localStorage.setItem('zs-tutor','1');hint(false)}
  function start(){
+   returned.current=false;clapped.current=false
    armCruiser(false)
    setLoaded(false)
    set(initialSettings().map((s,i)=>({...tune(s,stress?2:level===0&&worlds.includes(i)?[.5,1,1.5,1][i%4]:0),present:worlds.includes(i)})))
-   elapsed.current=event.current=countdown.current=0;warp(1);select(-1);look('system');setPhase(2);deliver(0);hit(0);showHero(true);setMode('intro');target(-1);say('');menu('');turn(0)
+   elapsed.current=event.current=countdown.current=0;warp(1);select(-1);look('system');setPhase(0);deliver(0);hit(0);showHero(true);setMode('intro');target(-1);say('');menu('');turn(0)
  }
- function finish(){armCruiser(false);setCamera(false);showHero(true);deliver(0);menu('');setMode('end');hint(false);look('system');select(-1)}
+ function finish(){target(-1);armCruiser(false);setCamera(false);showHero(true);deliver(0);menu('');setMode('end');hint(false);look('system');select(-1)}
  function adjust(i:number,key:'orbit'|'spin',value:number){
    if(i<0||!settings[i].present)return
    if(view==='system'||cursor===i)select(i)
@@ -108,13 +116,13 @@ function App(){
  function back(){look('system');menu('')}
  function skip(){
    if(mode==='intro'){setMode('play');hint(level===1&&first&&!!display)}
-   else setMode('setup')
+   else {returned.current=true;setMode('setup')}
  }
  React.useLayoutEffect(()=>{
    // The R3F tree can still draw one intro frame during the React handoff.
    // Keep that frame at the complete system, including when skipping.
-   filmTime.current=mode==='play'?duration.intro:0
-   if(mode==='play'||!ready||(mode==='intro'&&!loaded))return
+   filmTime.current=mode==='play'?duration.intro:mode==='setup'&&returned.current?duration.end:0
+   if(mode==='play'||!ready||(mode==='intro'&&!loaded)||(mode==='setup'&&returned.current))return
    let frame=0
    let last=performance.now()
    function run(now:number){
@@ -166,28 +174,32 @@ function App(){
      if(tick===48&&present.length<all.length)bring()
  })
  const flightTick=useEffectEvent((dt:number)=>{
+     const before=Math.ceil(countdown.current)
      countdown.current=Math.max(0,countdown.current-dt)
-     remaining(Math.min(attackDuration,Math.ceil(countdown.current)))
+     if(Math.ceil(countdown.current)!==before)remaining(Math.min(attackDuration,Math.ceil(countdown.current)))
      if(attack>=0&&countdown.current<=0){
        if(blocked.current)notify('Атака отменена · траектория перекрыта')
        else if(!evaded(intercept.current,settings[attack].orbit)){
          set(prev=>prev.map((s,i)=>i===attack?{...tune(s,0),present:false}:s))
          if(cursor===attack){select(-1);back()}
          hit(n=>n+1)
-         notify('Крейсер уничтожил планету · '+planets[attack].name)
-       }else notify('Крейсер прошёл мимо')
+         notify('Разрушитель уничтожил планету · '+planets[attack].name)
+       }else notify('Разрушитель прошёл мимо')
        target(-1)
      }
  })
  useEffect(()=>{
    if(attack<0||!playing||paused)return
    let previous=performance.now()
-   const id=setInterval(()=>{
-     const now=performance.now()
-     flightTick((now-previous)/1000)
+   let id=0
+   function tick(now:number){
+     // Match advanceOrbit's maximum simulation step after a suspended tab.
+     if(!document.hidden&&now>previous)flightTick(Math.min(.12,(now-previous)/1000))
      previous=now
-   },50)
-   return ()=>clearInterval(id)
+     if(countdown.current>0)id=requestAnimationFrame(tick)
+   }
+   id=requestAnimationFrame(tick)
+   return ()=>cancelAnimationFrame(id)
  },[attack,playing,paused])
  useEffect(()=>{
    if(!playing||paused)return
@@ -222,6 +234,7 @@ function App(){
  const drag=useRef<{x:number,y:number,spin:number,orbit:number}|null>(null)
  const orbitalDrag=useRef<{i:number,start:number,last:number,total:number,moved:boolean}|null>(null)
  const blockClick=useRef(false)
+ const orbitTap=useRef({index:-1,at:-Infinity})
  function pointerAngle(e:React.PointerEvent<HTMLDivElement>){
    const {left,top,width,height}=e.currentTarget.getBoundingClientRect()
    return orbitGeometry(width,height).angle(e.clientX-left-width/2,e.clientY-top-height/2)
@@ -280,11 +293,11 @@ function App(){
    return ()=>window.removeEventListener('wheel',handler)
  },[])
  useEffect(()=>{scroll.current.time=-Infinity},[view,attack,panel,mode])
- return <main data-ready={ready} data-aim={armed} className={'stage '+(mode==='setup'?'opening-stage':mode)+' ui'+display}>
+ return <main data-returned={returned.current} data-ready={ready} data-aim={armed} className={'stage '+(mode==='setup'?'opening-stage':mode)+' ui'+display}>
  <svg width="0" height="0" style={{position:'absolute'}} aria-hidden="true"><defs><clipPath id="squircle" clipPathUnits="objectBoundingBox">
  <path d="M.5 0 C.947 0 1 .053 1 .5 S.947 1 .5 1 0 .947 0 .5 .053 0 .5 0Z"/>
  </clipPath></defs></svg>
- <Cinema quality={quality} mode={mode} time={filmTime} visible={hero} ready={()=>setReady(true)}/>
+ <Cinema clap={clapped.current} quality={quality} mode={mode} time={filmTime} visible={hero} ready={()=>setReady(true)}/>
  {mode==='setup'?<Setup {...{ready,show:showHero,options,update:setOptions,worlds,change:setWorlds,start}}/>:<>
  <div className={'viewer '+view} style={{pointerEvents:paused||!playing?'none':undefined}}
  inert={paused||!playing} onPointerLeave={clearHover}
@@ -298,9 +311,21 @@ function App(){
    button.setPointerCapture(e.pointerId)
    orbitalDrag.current={i,start:settings[i].orbit,last:pointerAngle(e),total:0,moved:false}
  }}
- onClickCapture={e=>{if(blockClick.current&&e.detail){e.stopPropagation();blockClick.current=false}}}
+ onClickCapture={e=>{
+   if(blockClick.current&&e.detail){e.stopPropagation();blockClick.current=false;return}
+   if(!overview||(e.target as Element).closest('button'))return
+   const r=e.currentTarget.getBoundingClientRect()
+   const i=orbitAt(e.clientX-r.left-r.width/2,e.clientY-r.top-r.height/2,r.width,r.height,spread.current,settings.map(s=>s.present))
+   if(i>=0){
+     if(armed){choose(i);return}
+     select(i)
+     const now=performance.now()
+     if(e.detail>=2||(orbitTap.current.index===i&&now-orbitTap.current.at<360))look('planet')
+     orbitTap.current={index:i,at:now}
+   }else {select(-1);orbitTap.current.index=-1}
+ }}
  onPointerDown={e=>{
-   if(overview){select(-1);return}
+   if(overview)return
    e.currentTarget.setPointerCapture(e.pointerId)
    drag.current={x:e.clientX,y:e.clientY,spin:w.spin,orbit:w.orbit}
  }} onPointerMove={e=>{
@@ -328,16 +353,19 @@ function App(){
  <System loaded={()=>setLoaded(true)} mode={mode} time={filmTime} railVisible={!!display||rail} events={{attack,countdown,blocked,safe:attack>=0&&evaded(intercept.current,settings[attack].orbit),delivery,gravity,impact,dark:dark===1}} spread={spread} projection={projection} paused={paused} quality={quality} cursor={hover>=0?hover:attack>=0?attack:cursor} settings={settings} phase={phase} open={choose} openSun={()=>{armCruiser(false);look('sun')}} back={back} target={view} index={Math.max(0,cursor)} angle={angle} rotations={rotations}/>
  </div>
  {!playing?<div className="film"><button onClick={skip}>Пропустить</button></div>:<>
- <Hands sun={sun} enabled={camera} failed={()=>setCamera(false)} overview={overview} paused={paused} action={a=>{
+ <Hands quality={quality} enabled={camera&&!hidden} failed={()=>setCamera(false)} paused={paused} action={a=>{
    if(paused)return
-   if(a==='clap'){if(overview)advance(phase+1);else back();return}
-   const i=cursor>=0&&settings[cursor].present?cursor:present[0]
-   if(a==='pinch'){if(armed){choose(i);return}if(overview){select(i);look('planet')}else back();return}
-   if(sun){advance(phase+a.step);return}
-   if(overview&&a.axis==='horizontal'){
-     select(present[((cursor<0&&a.step<0?0:present.indexOf(cursor))+a.step+present.length)%present.length])
-   }else if(a.axis==='vertical')adjust(i,'orbit',settings[i].orbit+a.step*.25)
-   else adjust(i,'spin',settings[i].spin+a.step*.05)
+   if(a==='clap'){clapped.current=true;finish();return}
+   if(a.kind==='phase'){advance(phase+a.step);return}
+   const i=present.includes(cursor)?cursor:present[0]
+   if(a.kind==='select'){
+     if(sun)back()
+     const current=present.indexOf(cursor)
+     select(present[current<0?(a.step>0?0:present.length-1):(current+a.step+present.length)%present.length])
+   }else if(i!==undefined){
+     if(sun)back()
+     adjust(i,'orbit',settings[i].orbit+a.step*.25)
+   }
  }}/>
  {!overview&&<button className="back sq" aria-label="К системе" onClick={back}><Arrow left/></button>}
 
@@ -347,22 +375,22 @@ function App(){
  {(['orbit','spin'] as const).map((k,i)=><label key={k}>{i?'Вращение вокруг оси':'Скорость орбиты'}
  <small>{i?Math.round(w.spin*100)+'%':w.orbit+'×'}</small>
  <input type="range" min="0" max={i?1:2} step={i ? .01 : .25} value={w[k]} onChange={e=>adjust(cursor,k,+e.target.value)}/></label>)}</section>}
- {!overview&&(sun||present.length>1)&&<nav className="strip" onPointerEnter={()=>setRail(true)} onPointerLeave={()=>setRail(false)} onFocus={()=>setRail(true)} onBlur={()=>setRail(false)} aria-label={sun?'Стадии Солнца':'Планеты'}>{(sun?stages.map((_,i)=>i):present).map(i=>{
+ {!overview&&(sun||present.length>1)&&<nav className={sun?"strip":"strip planet-strip"} onPointerEnter={()=>setRail(true)} onPointerLeave={()=>setRail(false)} onFocus={()=>setRail(true)} onBlur={()=>setRail(false)} aria-label={sun?'Стадии Солнца':'Планеты'}>{(sun?stages.map((_,i)=>i):present).map(i=>{
    const title=sun?stages[i].name:planets[i].name
    return <button key={i} aria-label={title} title={display>0?title:undefined} aria-current={sun?phase===i:cursor===i} onClick={()=>sun?advance(i):select(i)}></button>
  })}</nav>}
- {display>0&&<nav className="phase"><button aria-label="Предыдущая стадия" onClick={()=>advance(phase-1)}><Arrow left/></button><button key={phase} onClick={()=>{armCruiser(false);look('sun')}}>{stages[phase].name}</button><button aria-label="Следующая стадия" onClick={()=>advance(phase+1)}><Arrow/></button></nav>}
+ {display>0&&<PhaseSelector phase={phase} title={stages[phase].name} advance={advance} focus={()=>{armCruiser(false);look('sun')}} finish={finish}/>}
  {display>0&&<div className="extras"><ArtifactIcons/>
- <button className="sq" title={armed?'Отменить наведение':'Крейсер · выбрать цель'} data-armed={armed} disabled={attack>=0} onClick={()=>{
+ <button className="sq" title={armed?'Отменить наведение':'Разрушитель · выбрать цель'} data-armed={armed} disabled={attack>=0} onClick={()=>{
    if(present.length<2){notify('Последняя планета защищена');return}
    if(!overview)back()
    hint(false);say('');armCruiser(!armed)
- }}><span className="sr-only">Крейсер</span></button>
+ }}><span className="sr-only">Разрушитель</span></button>
  <button className="sq" title="Черепаха · добавить планету" onClick={bring}><span className="sr-only">Черепаха</span></button>
  <button className="sq" title="Чёрная дыра · изменить ход времени" aria-pressed={gravity!==1} onClick={changeTime}><span className="sr-only">Чёрная дыра</span></button>{gravity!==1&&<small>×{gravity}</small>}
  </div>}
- {(notice||attack>=0)&&<button className="notice" onClick={()=>{if(attack>=0){back();select(attack)}else say('')}}>{attack>=0?'Крейсер · '+planets[attack].name+' · '+seconds+' с · '+(evaded(intercept.current,settings[attack].orbit)?'вне траектории':'прокрутите ↑ или ↓'):notice}</button>}
- {tip&&<button className="hint" onClick={dismiss}>{matchMedia('(pointer:coarse)').matches?(sun?'Коснитесь стадии в нижнем ряду.':overview?'Коснитесь планеты для выбора, ещё раз для приближения.':'Ведите вверх или вниз для смены ритма, в стороны для вращения.'):sun?'Выберите стадию в нижнем ряду.':overview?'Наведите курсор на орбиту. Прокрутка ↑ ↓ меняет скорость орбиты, ← → меняет вращение.':'Прокрутка ↑ ↓ меняет скорость орбиты, ← → меняет вращение. Для мыши удерживайте Shift при прокрутке. G — жесты.'}　×</button>}
+ {(notice||attack>=0)&&<button className="notice" onClick={()=>{if(attack>=0){back();select(attack)}else say('')}}>{attack>=0?'Разрушитель · '+planets[attack].name+' · '+seconds+' с · '+(evaded(intercept.current,settings[attack].orbit)?'вне траектории':'прокрутите ↑ или ↓'):notice}</button>}
+ {tip&&<aside className="hint"><header>Управление<button aria-label="Закрыть подсказку" onClick={dismiss}><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3L13 13M3 13L13 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg></button></header><p>{matchMedia('(pointer:coarse)').matches?(sun?'Коснитесь стадии в нижнем ряду.':overview?'Коснитесь планеты для выбора, ещё раз для приближения.':'Ведите вверх или вниз для смены ритма, в стороны для вращения.'):sun?'Выберите стадию в нижнем ряду.':overview?'Клик по орбите выбирает планету, двойной клик приближает её. Прокрутка ↑ ↓ меняет скорость орбиты, ← → меняет вращение.':'Прокрутка ↑ ↓ меняет скорость орбиты, ← → меняет вращение. Для мыши удерживайте Shift при прокрутке. G — жесты.'}</p></aside>}
  <div className={'dock '+(first||panel||tip?'visible':'')}>
  {panel&&<PausePanel camera={camera} toggleCamera={()=>{setCamera(v=>!v);menu('')}} options={options} option={option} resume={()=>menu('')} start={start} finish={finish}/>}
  <button className="sq" aria-label="Справка" aria-expanded={tip} onClick={()=>{menu('');if(tip)dismiss();else hint(true)}}>?</button>
