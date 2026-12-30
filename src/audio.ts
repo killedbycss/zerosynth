@@ -1,9 +1,9 @@
 import {capture} from './recording'
-const captureURL=new URL('./capture.js',import.meta.url).href
+const captureURL=new URL('./audio-capture-worklet.js',import.meta.url).href
 import {phaseRates,type initialSettings} from './orbit'
 import type {Mode} from './motion'
 
-const files=['Ereb','Selena','Gaia','Hephaestus','Hypatia','Kronos','Ether']
+const files=['ereb','selena','gaia','hephaestus','hypatia','kronos','ether']
 const balance=[.56,.87,.68,.38,.55,.4,.27]
 const colours=[
  [.4,1,.45,.2,.65,.1,1],[1,.7,.45,.45,.8,.8,.3],

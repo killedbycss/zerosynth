@@ -67,7 +67,7 @@ export function Hands({action,paused,enabled,failed,quality}:Props) {
       video.srcObject = stream
       await video.play()
       if (stopped) return
-      worker = new Worker('./src/hand-worker.js?v=2')
+      worker = new Worker('./workers/hand-tracking.js?v=2')
       worker.onerror = fail
       worker.onmessage = ({data}) => {
         if (stopped) return

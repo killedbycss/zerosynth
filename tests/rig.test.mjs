@@ -7,7 +7,7 @@ import {build} from 'esbuild'
 test('bust wrist joints stay within anatomical stops without frame flips',async()=>{
  const {outputFiles}=await build({entryPoints:['src/rig.ts'],bundle:true,write:false,format:'esm',platform:'node'})
  const {makeArm}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
- const bytes=readFileSync('public/bust.glb')
+ const bytes=readFileSync('public/models/synthesizer.glb')
  const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')
  scene.updateMatrixWorld()
  for(const sign of [-1,1]){
@@ -40,7 +40,7 @@ test('both arms keep their pose on early launch and on both returns to settings'
  const {makeArm}=await import('data:text/javascript;base64,'+Buffer.from(outputFiles[0].contents).toString('base64'))
  const {Group}=await import('three')
  const {ramp}=await import('../src/motion.ts')
- const bytes=readFileSync('public/bust.glb')
+ const bytes=readFileSync('public/models/synthesizer.glb')
  const {scene}=await new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.length),'')
  const root=new Group()
  root.add(scene)

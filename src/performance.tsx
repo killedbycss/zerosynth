@@ -1,7 +1,7 @@
 import {useFrame,useThree} from '@react-three/fiber'
 import {useEffect,useMemo} from 'react'
 import type {Manifest} from './artifacts'
-import {FrameBudget} from './budget'
+import {FrameBudget} from './frame-budget'
 export const showFps=new URLSearchParams(location.search).has('fps')
 export const stress=import.meta.env.DEV&&new URLSearchParams(location.search).has('stress')
 
@@ -10,7 +10,7 @@ export const stress=import.meta.env.DEV&&new URLSearchParams(location.search).ha
 function loadTest(canvas:HTMLCanvasElement){
  const stream=canvas.captureStream(60)
  const rec=new MediaRecorder(stream,{videoBitsPerSecond:6000000})
- const worker=new Worker('./src/hand-worker.js')
+ const worker=new Worker('./workers/hand-tracking.js')
  const test=new OffscreenCanvas(640,480)
  const ctx=test.getContext('2d')!
  let timer=0,processed=0,encoded=0,issue=''

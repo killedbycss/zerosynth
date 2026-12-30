@@ -2,3 +2,11 @@ node_modules/
 dist/
 *.tsbuildinfo
 .DS_Store
+
+# Local exports and design materials
+/*.zip
+/previews/
+/lab/
+/references/
+/interface references/
+/new referenses/

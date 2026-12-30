@@ -89,7 +89,7 @@ export function bypassSun(x:number,y:number,unit:number,lane:number){
 
 // The prow leads both jumps. Even at maximum displacement, the station
 // radius minus displacement leaves room for the hull and the solar disc.
-export function cruiserTrack(seconds:number,exit:number){
+export function destroyerTrack(seconds:number,exit:number){
   const arrive=ramp(seconds,.23,.64)
   const jump=ramp(exit,1.24,1.65)
   const drift=.043*(1-ramp(seconds,.6,6.86))

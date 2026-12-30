@@ -9,7 +9,7 @@ import {System} from './system'
 import {Hands} from './hands'
 import {TextureLoader} from 'three'
 import {useLoader} from '@react-three/fiber'
-import {planets,stages,source} from './space/models'
+import {planets,stages,solarTextures} from './space/models'
 import {Rotation} from './space/rotation'
 import {Setup,defaults,choices} from './setup'
 import '@fontsource-variable/lora'
@@ -52,7 +52,7 @@ function App(){
  const [panel,menu]=useState('')
  const [first,teach]=useState(()=>!localStorage.getItem('zs-tutor'))
  const [tip,hint]=useState(false)
- const [armed,armCruiser]=useState(false)
+ const [armed,armDestroyer]=useState(false)
  const [attack,target]=useState(-1)
  const [notice,say]=useState('')
  const elapsed=useRef(0),event=useRef(0),intercept=useRef(0)
@@ -106,7 +106,7 @@ function App(){
  // Decode the first solar plate and maps while the welcome screen is idle.
  useEffect(()=>{
    if(!ready||mode!=='setup')return
-   const queue=[source(130),...planets.map(p=>p.map)]
+   const queue=[solarTextures[0],...planets.map(p=>p.map)]
    const timer=window.setInterval(()=>{
      const file=queue.shift()
      if(file)useLoader.preload(TextureLoader,file)
@@ -114,18 +114,18 @@ function App(){
    },190)
    return ()=>clearInterval(timer)
  },[ready,mode])
- function option(i:number,v:number){if(i===3)armCruiser(false);setOptions(o=>o.map((x,j)=>i===j?v:x))}
+ function option(i:number,v:number){if(i===3)armDestroyer(false);setOptions(o=>o.map((x,j)=>i===j?v:x))}
  function dismiss(){teach(false);localStorage.setItem('zs-tutor','1');hint(false)}
  function start(){
    arrive(0)
    score.start().catch(()=>notify('Не удалось загрузить звук. Начните заново.'))
    returned.current=false;clapped.current=false
-   armCruiser(false)
+   armDestroyer(false)
    setLoaded(false)
    set(initialSettings().map((s,i)=>({...tune(s,stress?2:level===0&&worlds.includes(i)?[.5,1,1.5,1][i%4]:0),present:worlds.includes(i)})))
    elapsed.current=event.current=countdown.current=0;warp(1);select(-1);look('system');setPhase(0);deliver(0);hit(0);showHero(true);setMode('intro');target(-1);say('');menu('');turn(0)
  }
- function finish(){target(-1);armCruiser(false);setCamera(false);showHero(true);deliver(0);menu('');setMode('end');hint(false);look('system');select(-1)}
+ function finish(){target(-1);armDestroyer(false);setCamera(false);showHero(true);deliver(0);menu('');setMode('end');hint(false);look('system');select(-1)}
  function adjust(i:number,key:'orbit'|'spin',value:number){
    if(i<0||!settings[i].present)return
    if(view==='system'||cursor===i)select(i)
@@ -173,7 +173,7 @@ function App(){
  useEffect(()=>{setRail(false)},[view,display])
  function notify(text:string){messageTime.current=4;say(text)}
  function launch(i:number){
-   armCruiser(false)
+   armDestroyer(false)
    if(i<0||attack>=0||!settings[i]?.present)return
    if(present.length<2){notify('Последняя планета защищена');return}
    if(!overview)back()
@@ -186,7 +186,7 @@ function App(){
    if(attack>=0)return
    if(present.length<2){notify('Последняя планета защищена');return}
    if(!overview)back()
-   hint(false);say('');armCruiser(!armed)
+   hint(false);say('');armDestroyer(!armed)
 
  }
  function shiftOrbit(step:number){
@@ -197,7 +197,7 @@ function App(){
  }
  function bring(){
    if(waiting){notify('Черепаха ещё в пути');return}
-   armCruiser(false)
+   armDestroyer(false)
    const i=all.find(i=>!settings[i].present)
    if(!overview)back()
    if(i===undefined){deliver(n=>(Math.floor(n/10)+1)*10+8);notify('Все планеты уже на орбитах');return}
@@ -206,7 +206,7 @@ function App(){
    notify('Черепаха несёт планету · '+planets[i].name)
  }
  function changeTime(){
-   armCruiser(false)
+   armDestroyer(false)
    if(view==='planet')back()
    const next=gravity===1 ? .5 : gravity===.5 ? 2 : 1
    warp(next)
@@ -274,12 +274,12 @@ function App(){
        return
      }
      interact()
-     if(e.key==='Escape'){if(armed){armCruiser(false);return}if(tip){dismiss();return}if(panel)menu('');else if(!overview)back();else menu('pause');return}
+     if(e.key==='Escape'){if(armed){armDestroyer(false);return}if(tip){dismiss();return}if(panel)menu('');else if(!overview)back();else menu('pause');return}
      if(paused)return
      if(e.code==='KeyG')setCamera(value=>!value)
      if(e.code==='KeyS')advance(phase+(e.shiftKey?-1:1))
      if(e.code==='KeyA')option(6,cycle?0:1)
-     if(e.key==='0'){armCruiser(false);look('sun');return}
+     if(e.key==='0'){armDestroyer(false);look('sun');return}
      if(/^[1-7]$/.test(e.key)&&settings[+e.key-1].present){
        if(!e.repeat){choose(+e.key-1);if(!armed)look('planet')}
        return
@@ -426,7 +426,7 @@ function App(){
    else adjust(cursor,'orbit',d.orbit+Math.round(dy/28)*.25)
  }} onPointerUp={()=>{drag.current=null;orbitalDrag.current=null}}
  onPointerCancel={()=>{drag.current=null;orbitalDrag.current=null}}>
- <System loaded={()=>setLoaded(true)} mode={mode} time={filmTime} railVisible={!!display||rail} events={{onArrival,attack,countdown,blocked,safe:attack>=0&&evaded(intercept.current,settings[attack].orbit),delivery,gravity,impact,dark:dark===1}} spread={spread} projection={projection} paused={paused} quality={quality} cursor={hover>=0?hover:attack>=0?attack:cursor} settings={settings} phase={phase} open={choose} openSun={()=>{armCruiser(false);look('sun')}} back={back} target={view} index={Math.max(0,cursor)} angle={angle} rotations={rotations}/>
+ <System loaded={()=>setLoaded(true)} mode={mode} time={filmTime} railVisible={!!display||rail} events={{onArrival,attack,countdown,blocked,safe:attack>=0&&evaded(intercept.current,settings[attack].orbit),delivery,gravity,impact,dark:dark===1}} spread={spread} projection={projection} paused={paused} quality={quality} cursor={hover>=0?hover:attack>=0?attack:cursor} settings={settings} phase={phase} open={choose} openSun={()=>{armDestroyer(false);look('sun')}} back={back} target={view} index={Math.max(0,cursor)} angle={angle} rotations={rotations}/>
  </div>
  {!playing?<div className="film"><button onClick={skip}>Пропустить</button></div>:<>
  <Hands quality={quality} enabled={camera&&!hidden} failed={()=>setCamera(false)} paused={paused} action={a=>{
@@ -454,13 +454,13 @@ function App(){
    const title=sun?stages[i].name:planets[i].name
    return <button key={i} aria-label={title} title={display>0?title:undefined} aria-current={sun?phase===i:cursor===i} onClick={()=>sun?advance(i):select(i)}></button>
  })}</nav>}
- {display>0&&<PhaseSelector phase={phase} title={stages[phase].name} advance={advance} focus={()=>{armCruiser(false);look('sun')}} finish={finish}/>}
+ {display>0&&<PhaseSelector phase={phase} title={stages[phase].name} advance={advance} focus={()=>{armDestroyer(false);look('sun')}} finish={finish}/>}
  {display>0&&<div className="extras"><ArtifactIcons/>
  <button className="sq" title={armed?'Отменить наведение':'Разрушитель · выбрать цель'} data-armed={armed} disabled={attack>=0} onClick={toggleAim}><span className="sr-only">Разрушитель</span></button>
  <button className="sq" title="Черепаха · добавить планету" onClick={bring}><span className="sr-only">Черепаха</span></button>
  <button className="sq" title="Чёрная дыра · изменить ход времени" aria-pressed={gravity!==1} onClick={changeTime}><span className="sr-only">Чёрная дыра</span></button>{gravity!==1&&<small>×{gravity}</small>}
  </div>}
- {(armed||notice||attack>=0)&&<button className="notice" onClick={()=>{if(armed)armCruiser(false);else if(attack>=0){back();select(attack)}else say('')}}>{attack>=0?'Разрушитель · '+planets[attack].name+' · '+seconds+' с · '+(evaded(intercept.current,settings[attack].orbit)?'вне траектории':'измените скорость + / −'):armed?'Разрушитель · выберите планету или нажмите 1–7':notice}</button>}
+ {(armed||notice||attack>=0)&&<button className="notice" onClick={()=>{if(armed)armDestroyer(false);else if(attack>=0){back();select(attack)}else say('')}}>{attack>=0?'Разрушитель · '+planets[attack].name+' · '+seconds+' с · '+(evaded(intercept.current,settings[attack].orbit)?'вне траектории':'измените скорость + / −'):armed?'Разрушитель · выберите планету или нажмите 1–7':notice}</button>}
  {tip&&<aside className="hint"><header>Управление<button aria-label="Закрыть подсказку" onClick={dismiss}><svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 3L13 13M3 13L13 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg></button></header><p>{matchMedia('(pointer:coarse)').matches?(sun?'Коснитесь стадии в нижнем ряду.':overview?'Коснитесь планеты для выбора, ещё раз для приближения.':'Ведите вверх или вниз для смены ритма, в стороны для вращения.'):<>1–7 · планеты &nbsp; 0 · Солнце<br/>↑ ↓ · выбор орбиты &nbsp; + − · скорость<br/>← → · вращение вокруг оси<br/>Option / Alt + 1 · Разрушитель<br/>Option / Alt + 2 · Черепаха<br/>Option / Alt + 3 · Чёрная дыра<br/>G · жесты</>}</p></aside>}
  <div className={'dock '+((!display&&untouched)||panel||tip?'visible':'')}>
  {panel&&<PausePanel soundMode={soundMode} setSoundMode={setSoundMode} recording={recording} record={record} recordError={recordError} muted={muted} toggleSound={()=>mute(v=>!v)} camera={camera} toggleCamera={()=>{setCamera(v=>!v);menu('')}} options={options} option={option} resume={()=>menu('')} start={start} finish={finish}/>}

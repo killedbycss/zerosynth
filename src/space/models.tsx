@@ -9,18 +9,24 @@ import type {Transfer} from './eclipse'
 import {phaseDuration,ramp} from '../motion'
 import { photosphere, corona, gasVertex, gasFragment } from './solar'
 
-const plates = import.meta.glob('../../new referenses/image {130,131,132,133,134,135,136}.png', { eager:true, import:'default' })
-export const source = (id:number) => plates['../../new referenses/image ' + id + '.png'] as string
+import nebula from '../assets/solar/nebula.png'
+import protostar from '../assets/solar/protostar.png'
+import youngSun from '../assets/solar/young-sun.png'
+import matureSun from '../assets/solar/mature-sun.png'
+import redGiant from '../assets/solar/red-giant.png'
+import planetaryNebula from '../assets/solar/planetary-nebula.png'
+import whiteDwarf from '../assets/solar/white-dwarf.png'
 
-// Equirectangular maps in attachment order.
+export const solarTextures = [nebula, protostar, youngSun, matureSun, redGiant, planetaryNebula, whiteDwarf]
+
 export const planets = [
-  {name:'Эреб', map:"./space/maps/13.png", relief:1.75, air:0x544e47, tilt:.12},
-  {name:'Селена', map:"./space/maps/16.png", relief:1.15, air:0xffdfae, tilt:-.18},
-  {name:'Гея', map:"./space/maps/15.png", relief:1.32, air:0x7dc7ff, tilt:.27},
-  {name:'Гефест', map:"./space/maps/11.png", relief:.85, air:0xf58342, tilt:-.16},
-  {name:'Гипатия', map:"./space/maps/17.png", relief:.48, air:0xe6b1d3, tilt:.09},
-  {name:'Кронос', map:"./space/maps/kronos.png", relief:.84, air:0xf8c59d, tilt:.39},
-  {name:'Эфир', map:"./space/maps/14.png", relief:1.38, air:0x96edff, tilt:-.66},
+  {name:'Эреб', map:"./textures/planets/ereb.png", relief:1.75, air:0x544e47, tilt:.12},
+  {name:'Селена', map:"./textures/planets/selena.png", relief:1.15, air:0xffdfae, tilt:-.18},
+  {name:'Гея', map:"./textures/planets/gaia.png", relief:1.32, air:0x7dc7ff, tilt:.27},
+  {name:'Гефест', map:"./textures/planets/hephaestus.png", relief:.85, air:0xf58342, tilt:-.16},
+  {name:'Гипатия', map:"./textures/planets/hypatia.png", relief:.48, air:0xe6b1d3, tilt:.09},
+  {name:'Кронос', map:"./textures/planets/kronos.png", relief:.84, air:0xf8c59d, tilt:.39},
+  {name:'Эфир', map:"./textures/planets/ether.png", relief:1.38, air:0x96edff, tilt:-.66},
 ]
 export const stages = [
   {name:'Туманность', tint:0x65d8ff, radius:0, size:1.57},
@@ -109,7 +115,7 @@ export function SolarCycle({phase,detail,angle,fx,night}:SolarProps) {
   const current = useRef(phase)
   const prior = useRef(phase)
   useEffect(() => {
-    useLoader.preload(TextureLoader,source(130+(phase+1)%stages.length))
+    useLoader.preload(TextureLoader,solarTextures[(phase+1)%stages.length])
   },[phase])
   useEffect(() => {
     if (current.current===phase) return
@@ -131,7 +137,7 @@ function Sun({phase,detail,angle,showing,order,remove,fx,night,solidPair}:SolarP
   const opacity = useMemo(()=>({value:progress.current}),[])
   const star = useRef<Group>(null)
   const spec = stages[phase]
-  const texture = useLoader(TextureLoader,source(130+phase))
+  const texture = useLoader(TextureLoader,solarTextures[phase])
   const uniforms = useMemo(() => ({
     night:fx?.night??night??{value:0}, heat:fx?.heat??{value:0},wave:fx?.wave??{value:0},
     outward:{value:0},opacity, volume:{value:volume}, reference:{value:texture}, phase:{value:phase}, radius:{value:spec.radius},

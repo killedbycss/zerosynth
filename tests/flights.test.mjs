@@ -1,8 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {bypassSun,cruiserTrack,firingStation} from '../src/motion.ts'
+import {bypassSun,destroyerTrack,firingStation} from '../src/motion.ts'
 import {orbitGeometry,orbitDepth,orbitRadius,diameters} from '../src/orbit.ts'
-import {ejectaTable,shockHeight,shockWidth,referenceBody} from '../src/disruption.ts'
+import {ejectaTable,shockHeight,shockWidth,referenceBody} from './support/disruption.ts'
 import {palmScroll} from '../src/palm-input.js'
 
 test('all seven inclinations and phases, including portrait and both jump directions, clear the solar disc',()=>{
@@ -27,7 +27,7 @@ test('all seven inclinations and phases, including portrait and both jump direct
    }
  }
  for(let i=0;i<=200;i++){
-   const path=cruiserTrack(8,i/100)
+   const path=destroyerTrack(8,i/100)
    assert.ok(path.scale>=0&&path.scale<=1)
  }
 })
@@ -61,7 +61,7 @@ test('the complete jump including recoil clears the sun, even with a centred tar
  const radius=Math.hypot(station.x,station.y)
  for(let i=0;i<=980;i++){
    const s=i/100
-   const path=cruiserTrack(Math.min(8,s),Math.max(0,s-8))
+   const path=destroyerTrack(Math.min(8,s),Math.max(0,s-8))
    // Worst case, moving straight inwards. Max hull extent .06, recoil .009.
    assert.ok(radius-Math.abs(path.shift)-.009-.06*path.scale>.095)
  }

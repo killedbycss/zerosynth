@@ -20,15 +20,20 @@ for(const [,path] of html.matchAll(/(?:src|href)="([^"]+)"/g)){
       if(!url.startsWith('data:'))check(url,file)
   }
 }
-for(const file of ['./bust.glb','./src/hand-worker.js','./vendor/mediapipe/vision_bundle.mjs',
-  './vendor/mediapipe/hand_landmarker.task','./vendor/mediapipe/wasm/vision_wasm_internal.wasm',
-  './vendor/mediapipe/wasm/vision_wasm_nosimd_internal.wasm'])check(file)
- check("./space/maps/kronos.png")
-for(let n=11;n<=17;n++)check('./space/maps/'+n+'.png')
-for(let n=130;n<=136;n++){
- const plate=readdirSync(resolve(root,'assets')).find(f=>f.startsWith('image '+n+'-'))
- assert.ok(plate,'Missing solar texture '+n)
- check('./assets/'+plate)
+for(const file of ['./models/synthesizer.glb','./workers/hand-tracking.js','./vendor/mediapipe/vision_bundle.mjs',
+  './vendor/mediapipe/hand_landmarker.task'])check(file)
+for(const variant of ['vision_wasm_internal','vision_wasm_nosimd_internal']){
+  for(const ext of ['js','wasm'])check('./vendor/mediapipe/wasm/'+variant+'.'+ext)
+}
+const assets=readdirSync(resolve(root,'assets'))
+for(const id of ['ereb', 'selena', 'gaia', 'hephaestus', 'hypatia', 'kronos', 'ether']){
+  check('./textures/planets/'+id+'.png')
+  check('./music/'+id+'.wav')
+}
+for(const id of ['nebula', 'protostar', 'young-sun', 'mature-sun', 'red-giant', 'planetary-nebula', 'white-dwarf']){
+  const plate=assets.find(f=>f.startsWith(id+'-')&&f.endsWith('.png'))
+  assert.ok(plate,'Missing solar texture '+id)
+  check('./assets/'+plate)
 }
 for(const item of readdirSync(root,{recursive:true})){
   const path=resolve(root,item)

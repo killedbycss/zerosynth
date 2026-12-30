@@ -4,7 +4,7 @@ import {RoundedBox,useGLTF} from '@react-three/drei'
 import {clone} from 'three/examples/jsm/utils/SkeletonUtils.js'
 import * as T from 'three'
 
-import {renderScale} from "./budget"
+import {renderScale} from "./frame-budget"
 import {duration,finale,ramp,ignition,type Mode} from './motion'
 import {makeArm} from './rig'
 import {Fusion} from './fusion'
@@ -56,7 +56,7 @@ function clay(source:T.MeshStandardMaterial){
  return material
 }
 export function Figure({mode,time,ready,clap=false}:Props){
- const {scene}=useGLTF('./bust.glb')
+ const {scene}=useGLTF('./models/synthesizer.glb')
  const holder=useRef<T.Group>(null),light=useRef<T.PointLight>(null)
  const {body,arms,origin,orientation,tips}=useMemo(()=>{
    const body=clone(scene)

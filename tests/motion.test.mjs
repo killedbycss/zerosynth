@@ -16,7 +16,7 @@ test('the hand grips the Sun once, then opens empty before fading',()=>{
     for(const key of Object.keys(a))assert.ok(Math.abs(a[key]-b[key])<.02,key)
   }
 })
-test('one speed step in either direction avoids the cruiser',()=>{
+test('one speed step in either direction avoids the destroyer',()=>{
   for(let step=0;step<=8;step++){
     const speed=step*.25
     assert.ok(!evaded(speed,speed))
@@ -36,7 +36,7 @@ test('turtle passes underneath the orbit at release without a position jump',()=
 })
 
 import {fingerGrip,ignition} from '../src/motion.ts'
-import {FrameBudget,renderScale} from '../src/budget.ts'
+import {FrameBudget,renderScale} from '../src/frame-budget.ts'
 
 test('fingers close in sequence with thumb last, and reopen thumb first',()=>{
   const digits=[0,1,2,3,4]

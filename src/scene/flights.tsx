@@ -6,8 +6,8 @@ import type {initialSettings} from '../orbit'
 import {attackDuration,bypassSun,passDuration,ramp,turtlePath} from '../motion'
 import {at,livePlan,distance,motion,type Route} from './routes'
 import {steer} from './swim'
-import {sculpt,pose} from './tortoise'
-import {cruiser,Hull,weapon} from './cruiser'
+import {sculpt,pose} from './turtle'
+import {destroyer,Hull,weapon} from './destroyer'
 import {portal} from './portal'
 import {fracture} from './rupture'
 
@@ -134,7 +134,7 @@ export function Flights({buttons,groups,orbit,age,events,settings,phase,overview
      if(obstructed(route,t,groups.current,index,f.miss,u,h,f.goal)){
        if(events.attack>=0){events.blocked.current=true;f.route=null;return}
      }else{
-       cruiser(hull.current!,gate,route,w,h,1.15,t,night.value)
+       destroyer(hull.current!,gate,route,w,h,1.15,t,night.value)
        if(t>5.56&&t<7.62){
          gun.root.visible=true
          const axis=gun.fire(hull.current!,f.goal,u,t,f.miss)

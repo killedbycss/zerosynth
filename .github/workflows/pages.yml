@@ -24,9 +24,7 @@ jobs:
           node-version: 24
           cache: 'npm'
       - run: npm ci --legacy-peer-deps
-      - run: node --test tests/*.mjs
-      - run: npm run build
-      - run: node scripts/check-pages.mjs
+      - run: npm run check
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist

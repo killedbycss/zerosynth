@@ -1,6 +1,6 @@
-import {Cadence} from './cadence'
+import {Cadence} from './render-cadence'
 import {Singularity,transfer} from './space/eclipse'
-import {renderScale} from './budget'
+import {renderScale} from './frame-budget'
 import {FrameStats,showFps,stress} from './performance'
 import {ramp,finale,ignition,phaseDuration,passDuration,handoff,type Mode} from './motion'
 import type {Manifest} from './artifacts'
@@ -11,7 +11,7 @@ import {collapseCue} from './scene/collapse'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree, useLoader } from '@react-three/fiber'
 import { Group, TextureLoader } from 'three'
-import { Planet, planets, stages, SolarCycle, source } from './space/models'
+import { Planet, planets, stages, SolarCycle, solarTextures } from './space/models'
 import type { Rotation } from './space/rotation'
 import {advanceOrbit,type initialSettings} from './orbit'
 import {orbitGeometry,orbitOffset,radii,orbitDepth,diameters as sizes} from './orbit'
@@ -272,7 +272,7 @@ function ReadyPlanet({index}:{index:number}){
   return null
 }
 function FirstFrame({loaded}:{loaded:()=>void}){
-  useLoader(TextureLoader,source(130))
+  useLoader(TextureLoader,solarTextures[0])
   const ready=useRef(false)
   useFrame(()=>{
     if(!ready.current){ready.current=true;loaded()}
